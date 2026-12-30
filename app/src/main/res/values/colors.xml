@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian_bg">#FF060A12</color>
+    <color name="slate_surface">#FF0E1522</color>
+    <color name="signal_emerald">#FF10D98D</color>
+    <color name="highway_amber">#FFF5A623</color>
+    <color name="maritime_cyan">#FF29B6F6</color>
+</resources>

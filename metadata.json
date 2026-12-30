@@ -1,0 +1,6 @@
+{
+  "name": "Meridian",
+  "description": "Global freight empire and highway trucking simulator with live dispatch telemetry, real fuel markets, fleet maintenance, weather delays, and multi-modal logistics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

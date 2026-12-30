@@ -1,0 +1,648 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DirectionsBoat
+import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.game.FleetUnit
+import com.example.game.TransportMode
+import com.example.game.UnitStatus
+import com.example.game.VehicleSoundEngine
+import com.example.game.WorldCatalog
+import com.example.game.formatCompact
+import com.example.ui.theme.CriticalCoral
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.HighwayAmber
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.InkWhite
+import com.example.ui.theme.MaritimeCyan
+import com.example.ui.theme.MonoLarge
+import com.example.ui.theme.MonoMedium
+import com.example.ui.theme.MonoSmall
+import com.example.ui.theme.ObsidianCanvas
+import com.example.ui.theme.SignalEmerald
+import com.example.ui.theme.SpaceGroteskFont
+import com.example.ui.theme.StrongBorder
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Real-world style GPS Live Vehicle Inspector overlay triggered when tapping any moving
+ * plane, ship, or truck icon on the 3D Globe or flat world map.
+ * Plays procedural vehicle engine audio synced to division & motion state.
+ */
+@Composable
+fun VehicleGpsInspector(
+    unit: FleetUnit,
+    soundEnabled: Boolean,
+    currentCash: Double? = null,
+    onToggleSound: () -> Unit,
+    onLocateOnMap: (FleetUnit) -> Unit,
+    onRepair: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val soundEngine = remember { VehicleSoundEngine() }
+    val isMoving = unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED
+    var showRepairConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(unit.id, unit.mode, isMoving, soundEnabled) {
+        if (soundEnabled) {
+            soundEngine.start(unit.mode, isMoving)
+        } else {
+            soundEngine.stop()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            soundEngine.stop()
+        }
+    }
+
+    val pulseTransition = rememberInfiniteTransition(label = "gps_live_pulse")
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.28f,
+        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Reverse),
+        label = "gps_alpha",
+    )
+
+    val asg = unit.assignment
+    val originHub = asg?.let { WorldCatalog.hubsByCode[it.originCode] }
+    val destHub = asg?.let { WorldCatalog.hubsByCode[it.destCode] }
+    val parkedHub = WorldCatalog.hubsByCode[unit.currentHubCode]
+
+    val liveLat: Double
+    val liveLon: Double
+    val headingDeg: Int
+    if (asg != null && originHub != null && destHub != null) {
+        val p = asg.progress.toDouble()
+        liveLat = originHub.lat + (destHub.lat - originHub.lat) * p
+        liveLon = originHub.lon + (destHub.lon - originHub.lon) * p
+        headingDeg = computeBearingDeg(originHub.lat, originHub.lon, destHub.lat, destHub.lon)
+    } else {
+        liveLat = parkedHub?.lat ?: 51.9
+        liveLon = parkedHub?.lon ?: 4.5
+        headingDeg = 0
+    }
+
+    val latDir = if (liveLat >= 0) "N" else "S"
+    val lonDir = if (liveLon >= 0) "E" else "W"
+    val coordText = String.format(
+        Locale.US,
+        "%.2f°%s  %.2f°%s",
+        kotlin.math.abs(liveLat),
+        latDir,
+        kotlin.math.abs(liveLon),
+        lonDir,
+    )
+
+    val liveSpeedValue = when (unit.status) {
+        UnitStatus.EN_ROUTE -> unit.cruiseSpeedKmh
+        UnitStatus.DELAYED -> unit.cruiseSpeedKmh * 0.62
+        else -> 0.0
+    }
+    val speedLabel = when (unit.mode) {
+        TransportMode.SEA -> "${String.format(Locale.US, "%.1f", liveSpeedValue * 0.539957)} kts"
+        else -> "${String.format(Locale.US, "%.0f", liveSpeedValue)} km/h"
+    }
+    val altitudeLabel = when (unit.mode) {
+        TransportMode.AIR -> if (isMoving) "FL350 (35,000 ft)" else "GROUND"
+        TransportMode.SEA -> "0 m MSL"
+        TransportMode.ROAD -> if (isMoving) "HIGHWAY" else "DEPOT"
+    }
+
+    val statusColor = when (unit.status) {
+        UnitStatus.EN_ROUTE -> SignalEmerald
+        UnitStatus.DELAYED -> HighwayAmber
+        UnitStatus.BROKEN_DOWN -> CriticalCoral
+        UnitStatus.MAINTENANCE, UnitStatus.RESTING -> MaritimeCyan
+        UnitStatus.IDLE -> InkSecondary
+    }
+
+    val modeIcon = when (unit.mode) {
+        TransportMode.ROAD -> Icons.Rounded.LocalShipping
+        TransportMode.SEA -> Icons.Rounded.DirectionsBoat
+        TransportMode.AIR -> Icons.Rounded.Flight
+    }
+
+    val conditionColor = when {
+        unit.conditionPct >= 65 -> SignalEmerald
+        unit.conditionPct >= 35 -> HighwayAmber
+        else -> CriticalCoral
+    }
+    val fatigueColor = when {
+        unit.driverFatiguePct <= 50 -> MaritimeCyan
+        unit.driverFatiguePct <= 80 -> HighwayAmber
+        else -> CriticalCoral
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0x6602050B))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color(0xF5122038),
+                        0.35f to Color(0xFA0B1424),
+                        1.0f to Color(0xFF060B15),
+                    ),
+                )
+                .border(
+                    width = 1.dp,
+                    color = unit.mode.accent.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Grab handle
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(StrongBorder),
+            )
+
+            // Header: Icon + Callsign + Live Pulse + Sound Toggle + Close
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(unit.mode.accent.copy(alpha = 0.18f))
+                            .border(1.5.dp, unit.mode.accent, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = modeIcon,
+                            contentDescription = unit.mode.label,
+                            tint = unit.mode.accent,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = unit.callsign,
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = InkWhite,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(statusColor.copy(alpha = 0.16f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .alpha(if (isMoving) pulseAlpha else 1f)
+                                        .clip(CircleShape)
+                                        .background(statusColor),
+                                )
+                                Text(
+                                    text = unit.status.label,
+                                    style = MonoSmall.copy(
+                                        color = statusColor,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 8.5.sp,
+                                    ),
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${unit.modelName}  •  ${unit.driverName}",
+                            style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary, fontSize = 11.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onToggleSound,
+                        modifier = Modifier.testTag("gps_audio_toggle"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(if (soundEnabled) unit.mode.accent.copy(alpha = 0.2f) else Color(0xFF141E30))
+                                .border(1.dp, if (soundEnabled) unit.mode.accent else HairlineBorder, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (soundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                                contentDescription = if (soundEnabled) "Mute engine audio" else "Unmute engine audio",
+                                tint = if (soundEnabled) unit.mode.accent else InkMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("gps_close_button"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF141E30))
+                                .border(1.dp, HairlineBorder, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close GPS tracker",
+                                tint = InkWhite,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+
+            // Route Departure → Arrival + Load Detail
+            if (asg != null) {
+                val remainingKm = (asg.totalDistanceKm - asg.traveledKm).coerceAtLeast(0.0)
+                val etaHours = remainingKm / liveSpeedValue.coerceAtLeast(1.0)
+                val etaText = if (!isMoving) {
+                    "STOPPED"
+                } else if (etaHours < 1.0) {
+                    "${(etaHours * 60).toInt().coerceAtLeast(1)}m"
+                } else {
+                    String.format(Locale.US, "%.1fh", etaHours)
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Text(
+                                text = asg.originCode,
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 19.sp,
+                                color = InkWhite,
+                            )
+                            Text(
+                                text = originHub?.name ?: "Departure",
+                                style = MaterialTheme.typography.bodySmall.copy(color = InkMuted, fontSize = 10.sp),
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "ETA $etaText",
+                                style = MonoSmall.copy(
+                                    color = unit.mode.accent,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                ),
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            RouteTrackGraphic(
+                                accent = unit.mode.accent,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                text = "${(asg.progress * 100).toInt()}%  •  ${String.format(Locale.US, "%.0f", remainingKm)} km left",
+                                style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp),
+                            )
+                        }
+
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = asg.destCode,
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 19.sp,
+                                color = InkWhite,
+                            )
+                            Text(
+                                text = destHub?.name ?: "Arrival",
+                                style = MaterialTheme.typography.bodySmall.copy(color = InkMuted, fontSize = 10.sp),
+                            )
+                        }
+                    }
+
+                    // Progress bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(ObsidianCanvas),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(asg.progress.coerceIn(0f, 1f))
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (unit.status == UnitStatus.BROKEN_DOWN) CriticalCoral else unit.mode.accent,
+                                ),
+                        )
+                    }
+
+                    // Load details row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                text = "MANIFEST LOAD",
+                                style = MaterialTheme.typography.labelSmall.copy(color = InkMuted, fontSize = 8.5.sp),
+                            )
+                            Text(
+                                text = "${asg.cargo.label}  •  ${String.format(Locale.US, "%.0f", asg.payloadTons)} t",
+                                style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "PAYOUT",
+                                style = MaterialTheme.typography.labelSmall.copy(color = InkMuted, fontSize = 8.5.sp),
+                            )
+                            Text(
+                                text = "$${formatCompact(asg.payout)}" + if (asg.urgentBonus > 0) " +$${formatCompact(asg.urgentBonus)}" else "",
+                                style = MonoMedium.copy(color = SignalEmerald, fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "STATIONED AT HUB",
+                            style = MaterialTheme.typography.labelSmall.copy(color = InkMuted, fontSize = 9.sp),
+                        )
+                        Text(
+                            text = "${unit.currentHubCode}  •  ${parkedHub?.name ?: "Terminal"}",
+                            style = MonoLarge.copy(color = InkWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    Text(
+                        text = "${String.format(Locale.US, "%.0f", unit.payloadTons)} t cap",
+                        style = MonoSmall.copy(color = unit.mode.accent, fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+
+            HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+
+            // Live GPS Telemetry Grid + Radial Gauges
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TelemetryReadout("SPEED", speedLabel, unit.mode.accent)
+                        TelemetryReadout("HEADING", String.format(Locale.US, "%03d°", headingDeg), InkWhite)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TelemetryReadout("GPS COORDS", coordText, MaritimeCyan)
+                        TelemetryReadout("LEVEL", altitudeLabel, InkSecondary)
+                    }
+                }
+
+                Spacer(Modifier.width(12.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RadialArcGauge(
+                        label = "HULL",
+                        valueText = "${unit.conditionPct.toInt()}%",
+                        fraction = (unit.conditionPct / 100.0).toFloat(),
+                        color = conditionColor,
+                        size = 50.dp,
+                    )
+                    RadialArcGauge(
+                        label = "CREW",
+                        valueText = "${unit.driverFatiguePct.toInt()}%",
+                        fraction = (unit.driverFatiguePct / 100.0).toFloat(),
+                        color = fatigueColor,
+                        size = 50.dp,
+                    )
+                }
+            }
+
+            // Action Buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                GameSteelButton(
+                    text = "Locate On Map",
+                    icon = Icons.Rounded.MyLocation,
+                    accent = unit.mode.accent,
+                    testTagName = "gps_locate_button",
+                    onClick = { onLocateOnMap(unit) },
+                    modifier = Modifier.weight(1f),
+                )
+                if (unit.status == UnitStatus.BROKEN_DOWN) {
+                    GameActionButton(
+                        text = "Roadside Fix",
+                        icon = Icons.Rounded.Build,
+                        accent = CriticalCoral,
+                        contentColor = InkWhite,
+                        testTagName = "gps_repair_button",
+                        onClick = { showRepairConfirm = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+
+    if (showRepairConfirm) {
+        val repairCost = ((100.0 - unit.conditionPct) * when (unit.mode) {
+            TransportMode.ROAD -> 85.0
+            TransportMode.SEA -> 280.0
+            TransportMode.AIR -> 420.0
+        } + 2200.0).roundToInt().toDouble()
+        ConfirmSpendDialog(
+            title = "Roadside Repair",
+            subtitle = "${unit.callsign} • Emergency crew dispatch",
+            confirmLabel = "Pay $${formatCompact(repairCost)}",
+            accent = CriticalCoral,
+            icon = Icons.Rounded.Build,
+            cashDelta = -repairCost,
+            currentCash = currentCash,
+            details = listOf(
+                SpendDetailLine("Condition Now", "${unit.conditionPct.toInt()}%", CriticalCoral),
+                SpendDetailLine("Restored To", "88% (Resumes Trip)", SignalEmerald),
+                SpendDetailLine("Repair Cost", "-$${formatCompact(repairCost)}", CriticalCoral),
+            ),
+            onConfirm = {
+                showRepairConfirm = false
+                onRepair(unit.id)
+            },
+            onDismiss = { showRepairConfirm = false },
+            confirmTestTag = "confirm_gps_repair_yes",
+        )
+    }
+}
+
+@Composable
+private fun TelemetryReadout(
+    label: String,
+    value: String,
+    color: Color,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = InkMuted,
+                fontSize = 8.5.sp,
+                letterSpacing = 0.7.sp,
+            ),
+        )
+        Text(
+            text = value,
+            style = MonoSmall.copy(
+                color = color,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+private fun computeBearingDeg(lat1Deg: Double, lon1Deg: Double, lat2Deg: Double, lon2Deg: Double): Int {
+    val lat1 = Math.toRadians(lat1Deg)
+    val lat2 = Math.toRadians(lat2Deg)
+    val dLon = Math.toRadians(lon2Deg - lon1Deg)
+    val y = sin(dLon) * cos(lat2)
+    val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
+    val deg = Math.toDegrees(atan2(y, x))
+    return ((deg + 360.0) % 360.0).toInt()
+}
