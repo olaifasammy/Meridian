@@ -1,10 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -126,13 +130,14 @@ fun WelcomeCommanderDialog(
     onSkip: () -> Unit,
 ) {
     Dialog(onDismissRequest = onSkip) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF070E1B))
-                .border(1.5.dp, SignalEmerald.copy(alpha = 0.65f), RoundedCornerShape(20.dp)),
-        ) {
+        AnimatedModalCard {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF070E1B))
+                    .border(1.5.dp, SignalEmerald.copy(alpha = 0.65f), RoundedCornerShape(20.dp)),
+            ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -236,6 +241,7 @@ fun WelcomeCommanderDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -249,7 +255,10 @@ fun RealtimeButtonGuideBar(
     val visible = stepIndex in guideSteps.indices
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
+        enter = fadeIn() + slideInVertically(
+            initialOffsetY = { it / 2 },
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        ),
         exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
         modifier = modifier,
     ) {
@@ -325,10 +334,17 @@ fun RealtimeButtonGuideBar(
                 }
             }
 
-            Text(
-                text = info.hint,
-                style = MaterialTheme.typography.bodySmall.copy(color = InkWhite.copy(alpha = 0.88f), fontSize = 11.5.sp),
-            )
+            AnimatedContent(
+                targetState = stepIndex,
+                transitionSpec = directionalSlideTransform(orderOf = { it }, durationMs = 220),
+                label = "guide_step_slide",
+            ) { sIdx ->
+                val sInfo = guideSteps[sIdx.coerceIn(0, guideSteps.lastIndex)]
+                Text(
+                    text = sInfo.hint,
+                    style = MaterialTheme.typography.bodySmall.copy(color = InkWhite.copy(alpha = 0.88f), fontSize = 11.5.sp),
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -337,10 +353,15 @@ fun RealtimeButtonGuideBar(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     guideSteps.indices.forEach { i ->
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (i == stepIndex) 16.dp else 6.dp,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+                            label = "guide_dot_w_$i",
+                        )
                         Box(
                             modifier = Modifier
                                 .height(4.dp)
-                                .width(if (i == stepIndex) 16.dp else 6.dp)
+                                .width(dotWidth)
                                 .clip(CircleShape)
                                 .background(if (i <= stepIndex) info.accent else Color(0xFF22324F)),
                         )

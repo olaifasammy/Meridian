@@ -3,6 +3,8 @@ package com.example.game
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.audio.GameSfx
+import com.example.audio.MusicTrack
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,14 +48,15 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     day = 1,
                     hour = 6,
                     title = "Europe Ops Ready",
-                    detail = "MRD-101 rolling Rotterdam → Hamburg with Auto Components.",
+                    detail = "MRD-101 parked & ready at Rotterdam. Open Loads to dispatch your first haul.",
                     severity = EventSeverity.INFO,
                 ),
             ),
         )
         unitCounter = 101 + base.fleet.size
         val ownedModes = base.fleet.map { it.mode }.toSet()
-        val contracts = buildContractsForHubs(base.unlockedHubCodes, ownedModes, base.dieselPrice, base.jetFuelPrice, base.openedRoutes)
+        val ownedEquipment = base.fleet.map { it.resolvedEquipment }.toSet()
+        val contracts = buildContractsForHubs(base.unlockedHubCodes, ownedModes, base.dieselPrice, base.jetFuelPrice, base.openedRoutes, ownedEquipment)
         return base.copy(
             hasExistingSave = hasSave,
             showWelcomeScreen = true,
@@ -85,15 +88,16 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         dieselPrice: Double,
         jetFuelPrice: Double,
         openedRoutes: List<OpenedRoute> = emptyList(),
+        ownedEquipment: Set<EquipmentType> = emptySet(),
     ): List<ContractOffer> = buildList {
-        repeat(8) {
-            add(WorldCatalog.generateContract(contractIdCounter++, unlockedHubs, ownedModes, dieselPrice, jetFuelPrice, TransportMode.ROAD, openedRoutes))
+        repeat(10) {
+            add(WorldCatalog.generateContract(contractIdCounter++, unlockedHubs, ownedModes, dieselPrice, jetFuelPrice, TransportMode.ROAD, openedRoutes, ownedEquipment))
         }
         repeat(8) {
-            add(WorldCatalog.generateContract(contractIdCounter++, unlockedHubs, ownedModes, dieselPrice, jetFuelPrice, TransportMode.SEA, openedRoutes))
+            add(WorldCatalog.generateContract(contractIdCounter++, unlockedHubs, ownedModes, dieselPrice, jetFuelPrice, TransportMode.SEA, openedRoutes, ownedEquipment))
         }
         repeat(4) {
-            add(WorldCatalog.generateContract(contractIdCounter++, unlockedHubs, ownedModes, dieselPrice, jetFuelPrice, TransportMode.AIR, openedRoutes))
+            add(WorldCatalog.generateContract(contractIdCounter++, unlockedHubs, ownedModes, dieselPrice, jetFuelPrice, TransportMode.AIR, openedRoutes, ownedEquipment))
         }
     }
 
@@ -239,16 +243,17 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         val stepKm = effectiveSpeed * dtHours
                         val nextTraveled = (asg.traveledKm + stepKm).coerceAtMost(asg.totalDistanceKm)
                         val nextElapsed = asg.elapsedHours + dtHours
-                        val wearDelta = when (unit.mode) {
-                            TransportMode.ROAD -> stepKm * 0.011
+                        val baseWearDelta = when (unit.mode) {
+                            TransportMode.ROAD -> stepKm * 0.011 * unit.wearFactor
                             TransportMode.SEA -> stepKm * 0.0028
                             TransportMode.AIR -> stepKm * 0.0019
                         }
-                        val nextCond = (unit.conditionPct - wearDelta).coerceAtLeast(6.0)
-                        val nextFatigue = (unit.driverFatiguePct + dtHours * 3.1).coerceAtMost(100.0)
+                        val nextCond = (unit.conditionPct - baseWearDelta).coerceAtLeast(6.0)
+                        val nextFatigue = (unit.driverFatiguePct + dtHours * 3.1 * unit.fatigueFactor).coerceAtMost(100.0)
 
-                        // Breakdown risk when condition < 28%
-                        val breakdownRoll = if (nextCond < 28.0 && Random.nextDouble() < 0.012 * dtHours) true else false
+                        // Breakdown risk when condition < 28%, actively reduced by heavy-grip / pro tires
+                        val breakdownChance = (0.012 * dtHours) / unit.gripSafetyFactor.coerceAtLeast(0.75)
+                        val breakdownRoll = nextCond < 28.0 && Random.nextDouble() < breakdownChance
                         if (breakdownRoll) {
                             newEvents.add(
                                 0,
@@ -365,6 +370,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
 
             // Refresh expiring contracts
             val ownedModes = updatedFleet.map { it.mode }.toSet()
+            val ownedEquipment = updatedFleet.map { it.resolvedEquipment }.toSet()
             val refreshedContracts = s.contracts
                 .mapNotNull { c ->
                     val nextExp = c.expiresInHours - dtHours
@@ -373,7 +379,11 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 .toMutableList()
             // Keep a rich board of live contracts for Road & Sea (and background Air pool)
             TransportMode.entries.forEach { mode ->
-                val minTarget = if (mode == TransportMode.AIR) 3 else 7
+                val minTarget = when (mode) {
+                    TransportMode.ROAD -> 10
+                    TransportMode.SEA -> 8
+                    TransportMode.AIR -> 3
+                }
                 while (refreshedContracts.count { it.mode == mode } < minTarget) {
                     refreshedContracts.add(
                         WorldCatalog.generateContract(
@@ -384,9 +394,19 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                             jetFuelPrice = jetFuel,
                             preferredMode = mode,
                             openedRoutes = s.openedRoutes,
+                            ownedEquipment = ownedEquipment,
                         ),
                     )
                 }
+            }
+
+            val hadDelivery = deliveries > s.totalDeliveries
+            val hadBreakdown = updatedFleet.count { it.status == UnitStatus.BROKEN_DOWN } >
+                s.fleet.count { it.status == UnitStatus.BROKEN_DOWN }
+            val tickSfx = when {
+                hadBreakdown -> GameSfx.REACTION_ALERT to System.nanoTime()
+                hadDelivery -> GameSfx.CASH_EARNED to System.nanoTime()
+                else -> s.sfxEvent
             }
 
             val nextState = s.copy(
@@ -411,6 +431,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 storms = storms,
                 events = newEvents.take(20),
                 floatingPayouts = newPopups,
+                sfxEvent = tickSfx,
             )
 
             // Auto-save every 2 simulated hours
@@ -513,13 +534,18 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             TransportMode.AIR -> "CRG"
         }
         val validCargo = WorldCatalog.allowedCargoBetween(hqHub.code, destHub.code)
-        val starterCargo = validCargo.firstOrNull { it != CargoType.GENERAL } ?: CargoType.GENERAL
+        val starterProduct = ProductCatalog.pickProduct(
+            mode = starterTemplate.mode,
+            allowedCategories = validCargo,
+            preferredEquipment = starterTemplate.defaultEquipment,
+        )
+        val starterCargo = starterProduct.category
         val estSpeed = starterTemplate.cruiseSpeedKmh.coerceAtLeast(35.0)
         val estHours = (firstRoute.distanceKm / estSpeed).coerceAtLeast(1.8)
         val estPayout = when (starterTemplate.mode) {
-            TransportMode.ROAD -> (9_500.0 + firstRoute.distanceKm * 6.5).roundToInt().toDouble()
-            TransportMode.SEA -> (28_000.0 + firstRoute.distanceKm * 18.0).roundToInt().toDouble()
-            TransportMode.AIR -> (34_000.0 + firstRoute.distanceKm * 22.0).roundToInt().toDouble()
+            TransportMode.ROAD -> ((9_500.0 + firstRoute.distanceKm * 6.5) * starterProduct.equipmentType.rateBonus).roundToInt().toDouble()
+            TransportMode.SEA -> ((28_000.0 + firstRoute.distanceKm * 18.0) * starterProduct.equipmentType.rateBonus).roundToInt().toDouble()
+            TransportMode.AIR -> ((34_000.0 + firstRoute.distanceKm * 22.0) * starterProduct.equipmentType.rateBonus).roundToInt().toDouble()
         }
         val starterPayload = when (starterTemplate.mode) {
             TransportMode.ROAD -> (starterTemplate.payloadTons * 0.85).coerceAtLeast(12.0)
@@ -540,31 +566,46 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             conditionPct = 100.0,
             odometerKm = 0.0,
             driverName = WorldCatalog.pickDriverName(1),
-            driverFatiguePct = 6.0,
-            status = UnitStatus.EN_ROUTE,
-            assignment = ActiveAssignment(
-                contractId = "cnt_launch_1",
-                originCode = hqHub.code,
-                destCode = destHub.code,
-                cargo = starterCargo,
-                payloadTons = starterPayload,
-                totalDistanceKm = firstRoute.distanceKm,
-                traveledKm = firstRoute.distanceKm * 0.06,
-                payout = estPayout,
-                urgentBonus = (estPayout * 0.18).roundToInt().toDouble(),
-                penaltyFee = (estPayout * 0.12).roundToInt().toDouble(),
-                elapsedHours = 0.25,
-                slaDeadlineHours = estHours * starterCargo.urgencyHoursFactor + 2.0,
-                fuelCostPaid = 0.0,
-            ),
+            driverFatiguePct = 0.0,
+            status = UnitStatus.IDLE,
+            cargoConfig = starterTemplate.defaultEquipment.name,
+            assignment = null,
             purchasePrice = starterTemplate.purchasePrice,
             lifetimeProfit = 0.0,
             deliveriesCompleted = 0,
+            chassis = starterTemplate.defaultChassis,
+            engine = starterTemplate.defaultEngine,
+            cabin = starterTemplate.defaultCabin,
+            tank = starterTemplate.defaultTank,
+            tire = starterTemplate.defaultTire,
+            maxRangeKm = starterTemplate.maxRangeKm,
+            plateNumber = if (starterTemplate.mode == TransportMode.ROAD) {
+                VehiclePhysics.generatePlateNumber(hqHub.code, 101)
+            } else "",
         )
 
         val starterHubs = setOf(hqHub.code)
         val routes = listOf(firstRoute)
         val ownedModes = setOf(starterTemplate.mode)
+        val ownedEquipment = setOf(starterTemplate.defaultEquipment)
+        val starterContract = ContractOffer(
+            id = "cnt_${contractIdCounter++}",
+            originCode = hqHub.code,
+            destCode = destHub.code,
+            mode = safeMode,
+            cargo = starterCargo,
+            equipmentType = starterProduct.equipmentType,
+            productName = starterProduct.name,
+            handlingTag = starterProduct.handlingTag,
+            payloadTons = starterPayload,
+            distanceKm = firstRoute.distanceKm,
+            basePayout = estPayout,
+            urgentBonus = (estPayout * 0.18).roundToInt().toDouble(),
+            penaltyFee = (estPayout * 0.12).roundToInt().toDouble(),
+            slaHours = estHours * starterCargo.urgencyHoursFactor + 2.0,
+            expiresInHours = 36.0,
+        )
+        val initialContracts = (listOf(starterContract) + buildContractsForHubs(starterHubs, ownedModes, 1.62, 0.94, routes, ownedEquipment))
         val fresh = MeridianUiState(
             companyName = cleanName,
             hqHubCode = hqHub.code,
@@ -585,18 +626,18 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             hubLevels = mapOf(hqHub.code to 1),
             openedRoutes = routes,
             fleet = listOf(starterUnit),
-            contracts = buildContractsForHubs(starterHubs, ownedModes, 1.62, 0.94, routes),
+            contracts = initialContracts,
             events = listOf(
                 GameEvent(
                     id = eventIdCounter++,
                     day = 1,
                     hour = 6,
                     title = "$cleanName Launched",
-                    detail = "Free HQ: ${hqHub.code} • First Route: ${hqHub.code} → ${destHub.code} • +$${formatCompact(founderBonusCash)} & +$founderBonusGold Gold bonus!",
+                    detail = "Free HQ: ${hqHub.code} • ${firstRoute.originCode}↔${firstRoute.destCode} open • ${starterUnit.callsign} ready for dispatch!",
                     severity = EventSeverity.SUCCESS,
                 ),
             ),
-            lastToast = "Founder Bonus +$${formatCompact(founderBonusCash)} & +$founderBonusGold Gold! ${starterUnit.callsign} rolling!",
+            lastToast = "Founder Bonus +$${formatCompact(founderBonusCash)} & +$founderBonusGold Gold! ${starterUnit.callsign} ready at ${hqHub.code}.",
         )
         saveStore.save(fresh)
         _uiState.value = fresh
@@ -624,9 +665,10 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val opened = quote.copy(openedDay = s.gameDay)
             val newRoutes = listOf(opened) + s.openedRoutes
             val ownedModes = s.fleet.map { it.mode }.toSet()
+            val ownedEquipment = s.fleet.map { it.resolvedEquipment }.toSet()
             val freshContracts = listOf(
-                WorldCatalog.generateContract(contractIdCounter++, s.unlockedHubCodes, ownedModes, s.dieselPrice, s.jetFuelPrice, mode, listOf(opened)),
-                WorldCatalog.generateContract(contractIdCounter++, s.unlockedHubCodes, ownedModes, s.dieselPrice, s.jetFuelPrice, mode, listOf(opened)),
+                WorldCatalog.generateContract(contractIdCounter++, s.unlockedHubCodes, ownedModes, s.dieselPrice, s.jetFuelPrice, mode, listOf(opened), ownedEquipment),
+                WorldCatalog.generateContract(contractIdCounter++, s.unlockedHubCodes, ownedModes, s.dieselPrice, s.jetFuelPrice, mode, listOf(opened), ownedEquipment),
             )
             val updated = s.copy(
                 cash = s.cash - opened.purchaseCost,
@@ -680,8 +722,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 return@update s.copy(lastToast = "Need $${formatCompact(fee)} to refresh dispatch wire.")
             }
             val ownedModes = s.fleet.map { it.mode }.toSet()
+            val ownedEquipment = s.fleet.map { it.resolvedEquipment }.toSet()
             val otherContracts = s.contracts.filterNot { it.mode == mode }
-            val fresh = List(8) {
+            val fresh = List(if (mode == TransportMode.ROAD) 10 else 8) {
                 WorldCatalog.generateContract(
                     idCounter = contractIdCounter++,
                     unlockedHubs = s.unlockedHubCodes,
@@ -690,12 +733,13 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     jetFuelPrice = s.jetFuelPrice,
                     preferredMode = mode,
                     openedRoutes = s.openedRoutes,
+                    ownedEquipment = ownedEquipment,
                 )
             }
             val updated = s.copy(
                 cash = s.cash - fee,
                 contracts = fresh + otherContracts,
-                lastToast = "${mode.shortLabel} board refreshed with 8 new manifests (-$${formatCompact(fee)}).",
+                lastToast = "${mode.shortLabel} board refreshed with ${fresh.size} new manifests (-$${formatCompact(fee)}).",
             )
             saveStore.save(updated)
             updated
@@ -815,6 +859,47 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun toggleMusic() {
+        _uiState.update {
+            val next = it.copy(musicEnabled = !it.musicEnabled)
+            saveStore.save(next)
+            next
+        }
+    }
+
+    fun toggleAmbient() {
+        _uiState.update {
+            val next = it.copy(ambientEnabled = !it.ambientEnabled)
+            saveStore.save(next)
+            next
+        }
+    }
+
+    fun toggleSfx() {
+        _uiState.update {
+            val next = it.copy(sfxEnabled = !it.sfxEnabled)
+            saveStore.save(next)
+            next
+        }
+    }
+
+    fun selectMusicTrack(track: MusicTrack) {
+        _uiState.update {
+            val next = it.copy(
+                selectedMusicTrack = track,
+                musicEnabled = true,
+                soundEnabled = true,
+                sfxEvent = GameSfx.TAP_CLICK to System.nanoTime(),
+            )
+            saveStore.save(next)
+            next
+        }
+    }
+
+    fun consumeSfxEvent() {
+        _uiState.update { it.copy(sfxEvent = null) }
+    }
+
     fun setShowShopSheet(show: Boolean) {
         _uiState.update {
             it.copy(
@@ -832,6 +917,12 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { s ->
             val unit = s.fleet.firstOrNull { it.id == unitId } ?: return@update s
             if (unit.status != UnitStatus.IDLE) return@update s
+            val unitRig = unit.resolvedEquipment
+            if (!unitRig.canHaul(contract.equipmentType)) {
+                return@update s.copy(
+                    lastToast = "${unit.callsign} (${unitRig.shortLabel}) cannot haul ${contract.equipmentType.shortLabel}. Swap trailer in Garage.",
+                )
+            }
             val fuelCost = WorldCatalog.estimateFuelCost(unit, contract.distanceKm, s.dieselPrice, s.jetFuelPrice)
             val originHub = WorldCatalog.hubsByCode[contract.originCode]
             val handling = originHub?.handlingFee ?: 400.0
@@ -849,6 +940,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                             originCode = contract.originCode,
                             destCode = contract.destCode,
                             cargo = contract.cargo,
+                            equipmentType = contract.equipmentType,
+                            productName = contract.productName,
+                            handlingTag = contract.handlingTag,
                             payloadTons = contract.payloadTons,
                             totalDistanceKm = contract.distanceKm,
                             traveledKm = 0.0,
@@ -877,11 +971,12 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         day = s.gameDay,
                         hour = s.gameHourFloat.toInt(),
                         title = "${unit.callsign} Dispatched",
-                        detail = "${contract.originCode} → ${contract.destCode} (${contract.cargo.label})",
+                        detail = "${contract.originCode} → ${contract.destCode} • ${contract.productName} [${contract.equipmentType.shortLabel}]",
                         severity = EventSeverity.INFO,
                     ),
                 ) + s.events).take(20),
-                lastToast = "${unit.callsign} dispatched to ${contract.destCode}!",
+                sfxEvent = GameSfx.AIR_BRAKE_DISPATCH to System.nanoTime(),
+                lastToast = "${unit.callsign} hauling ${contract.productName} to ${contract.destCode}!",
             )
             saveStore.save(updated)
             updated
@@ -1032,6 +1127,121 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun updateUnitMechanics(unitId: String, config: TruckBuildConfig) {
+        _uiState.update { s ->
+            val unit = s.fleet.firstOrNull { it.id == unitId } ?: return@update s
+            val tpl = WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }
+            val safeEq = if (config.equipmentType.mode == unit.mode) config.equipmentType else unit.resolvedEquipment
+            val currentEq = unit.resolvedEquipment
+            val normalizedPlate = if (unit.mode == TransportMode.ROAD) {
+                VehiclePhysics.normalizePlate(config.plateNumber).ifBlank { unit.displayPlate }
+            } else unit.plateNumber
+
+            val onlyVisualLiveryChange = safeEq == currentEq &&
+                (unit.mode != TransportMode.ROAD || (
+                    config.chassis == unit.chassis &&
+                        config.engine == unit.engine &&
+                        config.cabin == unit.cabin &&
+                        config.tank == unit.tank &&
+                        config.tire == unit.tire &&
+                        normalizedPlate == unit.plateNumber
+                    ))
+
+            if (!onlyVisualLiveryChange && (unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED)) {
+                return@update s.copy(lastToast = "Wait until ${unit.callsign} finishes its active haul before mechanical refit.")
+            }
+
+            val totalCost = VehiclePhysics.workshopSwapCost(
+                unit = unit,
+                next = config.copy(equipmentType = safeEq, plateNumber = normalizedPlate),
+            )
+            if (s.cash < totalCost) {
+                return@update s.copy(
+                    lastToast = "Need $${formatCompact(totalCost)} for ${unit.callsign} workshop refit.",
+                )
+            }
+
+            val computed = if (tpl != null && unit.mode == TransportMode.ROAD) {
+                VehiclePhysics.compute(tpl, config.copy(equipmentType = safeEq))
+            } else null
+
+            val nextPayload = computed?.payloadTons ?: run {
+                val basePayload = tpl?.payloadTons ?: unit.payloadTons
+                val baseMult = (tpl?.defaultEquipment?.payloadMultiplier ?: 1.0).coerceAtLeast(0.5)
+                ((basePayload * (safeEq.payloadMultiplier / baseMult))).roundToInt().toDouble()
+            }
+            val nextSpeed = computed?.cruiseSpeedKmh ?: unit.cruiseSpeedKmh
+            val nextBurn = computed?.fuelBurnPerKm ?: unit.fuelBurnPerKm
+            val nextRange = computed?.maxRangeKm ?: unit.maxRangeKm
+            val nextUpkeep = computed?.upkeepPerHour ?: unit.upkeepPerHour
+
+            val updatedFleet = s.fleet.map {
+                if (it.id == unitId) {
+                    it.copy(
+                        liveryIndex = config.liveryIndex.coerceIn(0, 4),
+                        cargoConfig = safeEq.name,
+                        payloadTons = nextPayload,
+                        cruiseSpeedKmh = nextSpeed,
+                        fuelBurnPerKm = nextBurn,
+                        maxRangeKm = nextRange,
+                        upkeepPerHour = nextUpkeep,
+                        chassis = if (unit.mode == TransportMode.ROAD) config.chassis else it.chassis,
+                        engine = if (unit.mode == TransportMode.ROAD) config.engine else it.engine,
+                        cabin = if (unit.mode == TransportMode.ROAD) config.cabin else it.cabin,
+                        tank = if (unit.mode == TransportMode.ROAD) config.tank else it.tank,
+                        tire = if (unit.mode == TransportMode.ROAD) config.tire else it.tire,
+                        plateNumber = if (unit.mode == TransportMode.ROAD) normalizedPlate else it.plateNumber,
+                        cumulativeMaintenanceCost = it.cumulativeMaintenanceCost + totalCost,
+                    )
+                } else it
+            }
+
+            val updatedContracts = if (safeEq != currentEq) {
+                val ownedModes = updatedFleet.map { it.mode }.toSet()
+                val ownedEquipment = updatedFleet.map { it.resolvedEquipment }.toSet()
+                val bonusOffer = WorldCatalog.generateContract(
+                    idCounter = contractIdCounter++,
+                    unlockedHubs = s.unlockedHubCodes,
+                    ownedModes = ownedModes,
+                    dieselPrice = s.dieselPrice,
+                    jetFuelPrice = s.jetFuelPrice,
+                    preferredMode = unit.mode,
+                    openedRoutes = s.openedRoutes,
+                    ownedEquipment = setOf(safeEq) + ownedEquipment,
+                )
+                listOf(bonusOffer) + s.contracts.take(22)
+            } else s.contracts
+
+            val toastMsg = if (totalCost <= 0.0) {
+                "${unit.callsign} livery scheme updated."
+            } else {
+                "${unit.callsign} upgraded (${safeEq.shortLabel} • ${config.engine.shortLabel} • ${config.chassis.shortLabel}) -$${formatCompact(totalCost)}"
+            }
+            val next = s.copy(
+                cash = s.cash - totalCost,
+                totalMaintenanceExpense = s.totalMaintenanceExpense + totalCost,
+                fleet = updatedFleet,
+                contracts = updatedContracts,
+                events = if (totalCost > 0.0) {
+                    (listOf(
+                        GameEvent(
+                            id = eventIdCounter++,
+                            day = s.gameDay,
+                            hour = s.gameHourFloat.toInt(),
+                            title = "Workshop Refit: ${unit.callsign}",
+                            detail = "${config.chassis.shortLabel} • ${config.engine.shortLabel} • ${safeEq.shortLabel} • Plate $normalizedPlate (-$${formatCompact(totalCost)})",
+                            severity = EventSeverity.INFO,
+                        ),
+                    ) + s.events).take(20)
+                } else s.events,
+                sfxEvent = (if (totalCost > 0.0) GameSfx.WRENCH_INSTALL else GameSfx.TAP_CLICK) to System.nanoTime(),
+                lastToast = toastMsg,
+            )
+            saveStore.save(next)
+            next
+        }
+    }
+
     fun updateUnitLivery(unitId: String, liveryIndex: Int) {
         _uiState.update { s ->
             val next = s.copy(
@@ -1046,31 +1256,68 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateUnitCargoConfig(unitId: String, config: String) {
-        _uiState.update { s ->
-            val next = s.copy(
-                fleet = s.fleet.map {
-                    if (it.id == unitId) it.copy(cargoConfig = config) else it
-                },
-                lastToast = "Cargo bay reconfigured: $config.",
-            )
-            saveStore.save(next)
-            next
-        }
+        val unit = _uiState.value.fleet.firstOrNull { it.id == unitId } ?: return
+        val newEq = EquipmentType.resolveFromConfig(config, unit.mode, unit.templateId)
+        updateUnitMechanics(
+            unitId = unitId,
+            config = TruckBuildConfig(
+                equipmentType = newEq,
+                chassis = unit.chassis,
+                engine = unit.engine,
+                cabin = unit.cabin,
+                tank = unit.tank,
+                tire = unit.tire,
+                liveryIndex = unit.liveryIndex,
+                plateNumber = unit.plateNumber,
+            ),
+        )
     }
 
     fun buyVehicle(template: FleetTemplate, financeHalf: Boolean = false) {
+        val current = _uiState.value
+        val defaultHub = current.hqHubCode.takeIf { it in current.unlockedHubCodes }
+            ?: current.unlockedHubCodes.firstOrNull()
+            ?: "RTM"
+        buyConfiguredVehicle(
+            template = template,
+            buildConfig = VehiclePhysics.defaultConfigFor(template),
+            deliveryHubCode = defaultHub,
+            financeHalf = financeHalf,
+        )
+    }
+
+    fun buyConfiguredVehicle(
+        template: FleetTemplate,
+        buildConfig: TruckBuildConfig,
+        deliveryHubCode: String,
+        financeHalf: Boolean = false,
+    ) {
         _uiState.update { s ->
             if (s.reputationLevel < template.minReputation) {
                 return@update s.copy(lastToast = "Requires Reputation Lv ${template.minReputation}.")
             }
-            val downPayment = if (financeHalf) (template.purchasePrice * 0.5).roundToInt().toDouble() else template.purchasePrice
-            val financedAmount = if (financeHalf) template.purchasePrice - downPayment else 0.0
+            val safeHubCode = deliveryHubCode.takeIf { it in s.unlockedHubCodes }
+                ?: s.hqHubCode.takeIf { it in s.unlockedHubCodes }
+                ?: s.unlockedHubCodes.firstOrNull()
+                ?: "RTM"
+            val deliveryHub = WorldCatalog.hubsByCode[safeHubCode]
+            val safeEquipment = if (buildConfig.equipmentType.mode == template.mode) {
+                buildConfig.equipmentType
+            } else {
+                template.defaultEquipment
+            }
+            val normalizedCfg = buildConfig.copy(equipmentType = safeEquipment)
+            val specs = VehiclePhysics.compute(template, normalizedCfg)
+
+            val totalPrice = specs.totalPurchasePrice
+            val downPayment = if (financeHalf) (totalPrice * 0.5).roundToInt().toDouble() else totalPrice
+            val financedAmount = if (financeHalf) totalPrice - downPayment else 0.0
             if (s.cash < downPayment) {
                 return@update s.copy(
                     lastToast = if (financeHalf) {
                         "Need $${formatCompact(downPayment)} down payment."
                     } else {
-                        "Need $${formatCompact(template.purchasePrice)} to purchase."
+                        "Need $${formatCompact(totalPrice)} to purchase."
                     },
                 )
             }
@@ -1085,24 +1332,43 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 TransportMode.AIR -> "CRG"
             }
             val idNum = unitCounter++
-            val homeHub = s.unlockedHubCodes.firstOrNull() ?: "RTM"
+            val generatedPlate = if (template.mode == TransportMode.ROAD) {
+                VehiclePhysics.normalizePlate(normalizedCfg.plateNumber)
+                    .ifBlank { VehiclePhysics.generatePlateNumber(safeHubCode, idNum) }
+            } else ""
+
+            val customModelLabel = if (template.mode == TransportMode.ROAD) {
+                "${template.modelName.substringBefore(" •")} • ${normalizedCfg.engine.shortLabel}"
+            } else template.modelName
+
             val newUnit = FleetUnit(
                 id = "unit_${idNum}_${System.currentTimeMillis() % 1000}",
                 callsign = "$callPrefix-$idNum",
                 templateId = template.modelId,
-                modelName = template.modelName,
+                modelName = customModelLabel,
                 mode = template.mode,
-                payloadTons = template.payloadTons,
-                cruiseSpeedKmh = template.cruiseSpeedKmh,
-                fuelBurnPerKm = template.fuelBurnPerKm,
-                upkeepPerHour = template.upkeepPerHour,
-                currentHubCode = homeHub,
+                payloadTons = specs.payloadTons,
+                cruiseSpeedKmh = specs.cruiseSpeedKmh,
+                fuelBurnPerKm = specs.fuelBurnPerKm,
+                upkeepPerHour = specs.upkeepPerHour,
+                currentHubCode = safeHubCode,
                 driverName = WorldCatalog.pickDriverName(idNum),
-                purchasePrice = template.purchasePrice,
+                purchasePrice = totalPrice,
+                liveryIndex = normalizedCfg.liveryIndex.coerceIn(0, 4),
+                cargoConfig = safeEquipment.name,
+                chassis = if (template.mode == TransportMode.ROAD) normalizedCfg.chassis else template.defaultChassis,
+                engine = if (template.mode == TransportMode.ROAD) normalizedCfg.engine else template.defaultEngine,
+                cabin = if (template.mode == TransportMode.ROAD) normalizedCfg.cabin else template.defaultCabin,
+                tank = if (template.mode == TransportMode.ROAD) normalizedCfg.tank else template.defaultTank,
+                tire = if (template.mode == TransportMode.ROAD) normalizedCfg.tire else template.defaultTire,
+                maxRangeKm = specs.maxRangeKm,
+                plateNumber = generatedPlate,
+                isGovRegistered = false,
             )
             val newFleet = s.fleet + newUnit
             val ownedModes = newFleet.map { it.mode }.toSet()
-            // Inject a matching contract immediately so player can dispatch right away
+            val ownedEquipment = newFleet.map { it.resolvedEquipment }.toSet()
+            // Inject a matching contract immediately so player can dispatch right away from delivery hub
             val freshContract = WorldCatalog.generateContract(
                 idCounter = contractIdCounter++,
                 unlockedHubs = s.unlockedHubCodes,
@@ -1111,11 +1377,18 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 jetFuelPrice = s.jetFuelPrice,
                 preferredMode = template.mode,
                 openedRoutes = s.openedRoutes,
+                ownedEquipment = setOf(safeEquipment) + ownedEquipment,
             )
-            val purchaseDetail = if (financeHalf) {
-                "Acquired ${newUnit.modelName} (${newUnit.callsign}) — $${formatCompact(downPayment)} down + $${formatCompact(financedAmount)} financed."
+            val hubLabel = deliveryHub?.let { "${it.name} (${it.code})" } ?: safeHubCode
+            val rigTag = if (template.mode == TransportMode.ROAD) {
+                "${normalizedCfg.chassis.shortLabel} • ${normalizedCfg.engine.shortLabel} • ${safeEquipment.shortLabel}"
             } else {
-                "Acquired ${newUnit.modelName} (${newUnit.callsign})."
+                safeEquipment.shortLabel
+            }
+            val purchaseDetail = if (financeHalf) {
+                "Delivered ${newUnit.callsign} [$rigTag] to $hubLabel — $${formatCompact(downPayment)} down + $${formatCompact(financedAmount)} financed."
+            } else {
+                "Delivered ${newUnit.callsign} [$rigTag] to $hubLabel ($${formatCompact(totalPrice)})."
             }
             val updated = s.copy(
                 cash = s.cash - downPayment,
@@ -1131,12 +1404,13 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         id = eventIdCounter++,
                         day = s.gameDay,
                         hour = s.gameHourFloat.toInt(),
-                        title = "Fleet Expansion",
+                        title = "Delivered to $safeHubCode: ${newUnit.callsign}",
                         detail = purchaseDetail,
                         severity = EventSeverity.SUCCESS,
                     ),
                 ) + s.events).take(20),
-                lastToast = "Delivered ${newUnit.callsign} to $homeHub!",
+                sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
+                lastToast = "Delivered ${newUnit.callsign} ($rigTag) to $hubLabel!",
             )
             saveStore.save(updated)
             updated
@@ -1151,9 +1425,10 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             }
             val newHubs = s.unlockedHubCodes + hub.code
             val ownedModes = s.fleet.map { it.mode }.toSet()
+            val ownedEquipment = s.fleet.map { it.resolvedEquipment }.toSet()
             val bonusContracts = listOf(
-                WorldCatalog.generateContract(contractIdCounter++, newHubs, ownedModes, s.dieselPrice, s.jetFuelPrice, TransportMode.ROAD, s.openedRoutes),
-                WorldCatalog.generateContract(contractIdCounter++, newHubs, ownedModes, s.dieselPrice, s.jetFuelPrice, TransportMode.AIR, s.openedRoutes),
+                WorldCatalog.generateContract(contractIdCounter++, newHubs, ownedModes, s.dieselPrice, s.jetFuelPrice, TransportMode.ROAD, s.openedRoutes, ownedEquipment),
+                WorldCatalog.generateContract(contractIdCounter++, newHubs, ownedModes, s.dieselPrice, s.jetFuelPrice, TransportMode.AIR, s.openedRoutes, ownedEquipment),
             )
             val updated = s.copy(
                 cash = s.cash - hub.unlockCost,
@@ -1172,6 +1447,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         severity = EventSeverity.SUCCESS,
                     ),
                 ) + s.events).take(20),
+                sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
                 lastToast = "${hub.name} terminal is now live!",
             )
             saveStore.save(updated)
@@ -1190,7 +1466,10 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             }
             val cost = WorldCatalog.upgradeCostForHub(hub, currentLv)
             if (s.cash < cost) {
-                return@update s.copy(lastToast = "Need $${formatCompact(cost)} to upgrade ${hub.name} to Lv ${currentLv + 1}.")
+                return@update s.copy(
+                    sfxEvent = GameSfx.REACTION_ALERT to System.nanoTime(),
+                    lastToast = "Need $${formatCompact(cost)} to upgrade ${hub.name} to Lv ${currentLv + 1}.",
+                )
             }
             val newLv = currentLv + 1
             val updated = s.copy(
@@ -1208,6 +1487,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         severity = EventSeverity.SUCCESS,
                     ),
                 ) + s.events).take(20),
+                sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
                 lastToast = "${hub.name} upgraded to Level $newLv!",
             )
             saveStore.save(updated)

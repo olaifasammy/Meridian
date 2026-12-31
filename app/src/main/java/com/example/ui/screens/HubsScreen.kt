@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -250,12 +251,18 @@ fun HubsScreen(
                     .fillMaxWidth()
                     .aspectRatio(2.35f),
             ) {
-                MeridianAsyncImage(
-                    modelRes = if (selectedSubTab == 0) R.drawable.img_terminal_hub_1798665311660 else R.drawable.img_route_corridor_1798665311464,
-                    contentDescription = if (selectedSubTab == 0) "Intermodal terminal hub" else "Route corridor map",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                AnimatedContent(
+                    targetState = selectedSubTab,
+                    transitionSpec = com.example.ui.components.directionalSlideTransform(orderOf = { it }, durationMs = 260),
+                    label = "hub_hero_slide",
+                ) { tab ->
+                    MeridianAsyncImage(
+                        modelRes = if (tab == 0) R.drawable.img_terminal_hub_1798665311660 else R.drawable.img_route_corridor_1798665311464,
+                        contentDescription = if (tab == 0) "Intermodal terminal hub" else "Route corridor map",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -354,7 +361,7 @@ fun HubsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 HubSubTabButton(
-                    label = "TERMINALS (${uiState.unlockedHubCodes.size}/10)",
+                    label = "TERMINALS (${uiState.unlockedHubCodes.size}/${WorldCatalog.activeRegionHubs.size})",
                     icon = Icons.Rounded.Hub,
                     selected = selectedSubTab == 0,
                     accent = activeDiv.accent,
@@ -1037,14 +1044,22 @@ private fun HubDetailUpgradeDialog(
     val connectedRoutes = uiState.openedRoutes.filter { it.originCode == hub.code || it.destCode == hub.code }
     val stationedUnits = uiState.fleet.filter { it.currentHubCode == hub.code }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        com.example.ui.components.AnimatedModalCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF070E1B))
-                .border(1.5.dp, if (unlocked) SignalEmerald.copy(alpha = 0.65f) else StrongBorder, RoundedCornerShape(18.dp)),
+                .padding(horizontal = 20.dp),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF070E1B))
+                    .border(1.5.dp, if (unlocked) SignalEmerald.copy(alpha = 0.65f) else StrongBorder, RoundedCornerShape(18.dp)),
+            ) {
             Box(modifier = Modifier.fillMaxWidth().height(126.dp)) {
                 MeridianAsyncImage(
                     modelRes = R.drawable.img_terminal_hub_1798665311660,
@@ -1133,6 +1148,7 @@ private fun HubDetailUpgradeDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -1158,14 +1174,22 @@ private fun RouteDetailDialog(
             )
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        com.example.ui.components.AnimatedModalCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF070E1B))
-                .border(1.5.dp, route.mode.accent.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+                .padding(horizontal = 20.dp),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF070E1B))
+                    .border(1.5.dp, route.mode.accent.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+            ) {
             Box(modifier = Modifier.fillMaxWidth().height(114.dp)) {
                 MeridianAsyncImage(
                     modelRes = R.drawable.img_route_corridor_1798665311464,
@@ -1250,6 +1274,7 @@ private fun RouteDetailDialog(
                 )
             }
         }
+        }
     }
 }
 
@@ -1295,18 +1320,31 @@ private fun OpenRouteDialog(
     var originCode by remember {
         mutableStateOf(initialOriginCode?.takeIf { it in uiState.unlockedHubCodes } ?: ownedHubs.firstOrNull()?.code ?: uiState.hqHubCode)
     }
-    var destCode by remember {
-        mutableStateOf(WorldCatalog.activeRegionHubs.firstOrNull { it.code != originCode }?.code ?: "HAM")
-    }
+    var destSearch by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(uiState.activeDivision) }
 
     val originHub = WorldCatalog.hubsByCode[originCode] ?: WorldCatalog.activeRegionHubs.first()
-    val destCandidates = remember(originCode) {
+    if ((mode == TransportMode.SEA && !originHub.supportsSea) || (mode == TransportMode.AIR && !originHub.supportsAir)) {
+        mode = TransportMode.ROAD
+    }
+    val destCandidates = remember(originCode, mode, destSearch) {
         WorldCatalog.activeRegionHubs
-            .filter { it.code != originCode }
+            .filter { d ->
+                d.code != originCode &&
+                    WorldCatalog.calculateRouteQuote(originCode, d.code, mode) != null &&
+                    (destSearch.isBlank() ||
+                        d.code.contains(destSearch, true) ||
+                        d.name.contains(destSearch, true) ||
+                        d.country.contains(destSearch, true))
+            }
             .sortedBy { WorldCatalog.distanceKm(originCode, it.code) }
     }
-    if (destCode == originCode) destCode = destCandidates.first().code
+    var destCode by remember {
+        mutableStateOf(destCandidates.firstOrNull()?.code ?: "HAM")
+    }
+    if (destCandidates.isNotEmpty() && destCandidates.none { it.code == destCode }) {
+        destCode = destCandidates.first().code
+    }
 
     val detail = remember(originCode, destCode, mode, uiState.dieselPrice, uiState.jetFuelPrice, uiState.hubLevels) {
         WorldCatalog.calculateRouteDetail(originCode, destCode, mode, uiState.dieselPrice, uiState.jetFuelPrice, uiState.hubLevels)
@@ -1319,14 +1357,22 @@ private fun OpenRouteDialog(
     }
     val canOpen = detail != null && quote != null && !alreadyOpen && uiState.cash >= quote.purchaseCost
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        com.example.ui.components.AnimatedModalCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF070E1B))
-                .border(1.5.dp, StrongBorder, RoundedCornerShape(18.dp)),
+                .padding(horizontal = 20.dp),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF070E1B))
+                    .border(1.5.dp, StrongBorder, RoundedCornerShape(18.dp)),
+            ) {
             Box(modifier = Modifier.fillMaxWidth().height(112.dp)) {
                 MeridianAsyncImage(
                     modelRes = R.drawable.img_route_corridor_1798665311464,
@@ -1396,23 +1442,61 @@ private fun OpenRouteDialog(
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("DESTINATION (SORTED BY DISTANCE)", style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        destCandidates.forEach { d ->
-                            val active = d.code == destCode
-                            val ok = WorldCatalog.calculateRouteQuote(originCode, d.code, mode) != null
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(if (!ok) Color(0xFF09101C) else if (active) mode.accent.copy(alpha = 0.24f) else Color(0xFF0F1C33))
-                                    .border(1.dp, if (active && ok) mode.accent else HairlineBorder, RoundedCornerShape(7.dp))
-                                    .clickable(enabled = ok) { destCode = d.code }
-                                    .padding(horizontal = 9.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(d.code, style = MonoSmall.copy(color = if (ok) (if (active) mode.accent else InkWhite) else InkMuted, fontWeight = FontWeight.Bold, fontSize = 10.sp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "DESTINATION (${destCandidates.size} ${mode.shortLabel} MATCHES • NEAREST FIRST)",
+                        style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                    )
+                    OutlinedTextField(
+                        value = destSearch,
+                        onValueChange = { destSearch = it },
+                        placeholder = { Text("Search city, country or code...", style = MonoSmall.copy(color = InkMuted, fontSize = 9.5.sp)) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = InkMuted, modifier = Modifier.size(15.dp)) },
+                        trailingIcon = {
+                            if (destSearch.isNotEmpty()) {
+                                IconButton(onClick = { destSearch = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear destination search", tint = InkMuted, modifier = Modifier.size(15.dp))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        textStyle = MonoSmall.copy(color = InkWhite, fontSize = 10.5.sp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = mode.accent,
+                            unfocusedBorderColor = HairlineBorder,
+                            focusedContainerColor = Color(0xFF060C18),
+                            unfocusedContainerColor = Color(0xFF060C18),
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    )
+                    if (destCandidates.isEmpty()) {
+                        Text(
+                            text = "No ${mode.shortLabel} destinations match \"$destSearch\" from $originCode.",
+                            style = MonoSmall.copy(color = InkMuted, fontSize = 10.sp),
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            destCandidates.forEach { d ->
+                                val active = d.code == destCode
+                                val dist = WorldCatalog.distanceKm(originCode, d.code).roundToInt()
+                                Column(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) mode.accent.copy(alpha = 0.24f) else Color(0xFF0F1C33))
+                                        .border(1.dp, if (active) mode.accent else HairlineBorder, RoundedCornerShape(8.dp))
+                                        .clickable { destCode = d.code }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(d.code, style = MonoSmall.copy(color = if (active) mode.accent else InkWhite, fontWeight = FontWeight.Bold, fontSize = 10.5.sp))
+                                    Text("${d.name} · ${dist}km", style = MonoSmall.copy(color = InkSecondary, fontSize = 8.sp), maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -1480,6 +1564,7 @@ private fun OpenRouteDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
         }
     }
 }

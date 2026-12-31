@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.MeridianUiState
+import com.example.game.WorldCatalog
 import com.example.game.formatCompact
 import com.example.ui.components.GameActionButton
 import com.example.ui.components.GameSteelButton
@@ -273,7 +274,7 @@ fun SplashWelcomeScreen(
                         ) {
                             WelcomeStat("CASH", "$${formatCompact(uiState.cash)}", SignalEmerald)
                             WelcomeStat("FLEET", "${uiState.fleet.size}", InkWhite)
-                            WelcomeStat("EU HUBS", "${uiState.unlockedHubCodes.size}/10", MaritimeCyan)
+                            WelcomeStat("EU HUBS", "${uiState.unlockedHubCodes.size}/${WorldCatalog.activeRegionHubs.size}", MaritimeCyan)
                             WelcomeStat("LEVEL", "LV ${uiState.reputationLevel}", HighwayAmber)
                         }
                     }

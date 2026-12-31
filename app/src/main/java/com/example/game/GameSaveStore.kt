@@ -1,6 +1,7 @@
 package com.example.game
 
 import android.content.Context
+import com.example.audio.MusicTrack
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,6 +60,10 @@ class GameSaveStore(context: Context) {
             })
             put("nwHist", JSONArray(state.netWorthHistory.takeLast(24).map { it.toDouble() }))
             put("sound", state.soundEnabled)
+            put("musicOn", state.musicEnabled)
+            put("ambOn", state.ambientEnabled)
+            put("sfxOn", state.sfxEnabled)
+            put("musicTrack", state.selectedMusicTrack.name)
         }
         prefs.edit().putString(KEY_SAVE, root.toString()).apply()
     }
@@ -157,6 +162,12 @@ class GameSaveStore(context: Context) {
                 fleet = fleet,
                 netWorthHistory = if (nwHist.isEmpty()) listOf(148500f, 148500f) else nwHist,
                 soundEnabled = root.optBoolean("sound", true),
+                musicEnabled = root.optBoolean("musicOn", true),
+                ambientEnabled = root.optBoolean("ambOn", true),
+                sfxEnabled = root.optBoolean("sfxOn", true),
+                selectedMusicTrack = runCatching {
+                    MusicTrack.valueOf(root.optString("musicTrack", MusicTrack.HORIZON_CRUISE.name))
+                }.getOrDefault(MusicTrack.HORIZON_CRUISE),
             )
         }.getOrNull()
     }
@@ -190,12 +201,23 @@ class GameSaveStore(context: Context) {
         put("age", u.ageRating)
         put("liv", u.liveryIndex)
         put("cfg", u.cargoConfig)
+        put("chs", u.chassis.name)
+        put("eng", u.engine.name)
+        put("cab", u.cabin.name)
+        put("tnk", u.tank.name)
+        put("tir", u.tire.name)
+        put("rng", u.maxRangeKm)
+        put("plt", u.plateNumber)
+        put("greg", u.isGovRegistered)
         u.assignment?.let { a ->
             put("asg", JSONObject().apply {
                 put("cid", a.contractId)
                 put("o", a.originCode)
                 put("d", a.destCode)
                 put("cargo", a.cargo.name)
+                put("eqType", a.equipmentType.name)
+                put("prodName", a.productName)
+                put("prodTag", a.handlingTag)
                 put("p", a.payloadTons)
                 put("td", a.totalDistanceKm)
                 put("tr", a.traveledKm)
@@ -211,12 +233,21 @@ class GameSaveStore(context: Context) {
     }
 
     private fun decodeUnit(o: JSONObject): FleetUnit {
+        val unitMode = TransportMode.valueOf(o.getString("mode"))
+        val tplId = o.getString("tpl")
+        val unitCfg = o.optString("cfg", "Balanced")
+        val fallbackEq = EquipmentType.resolveFromConfig(unitCfg, unitMode, tplId)
         val asg = o.optJSONObject("asg")?.let { a ->
+            val eqStr = a.optString("eqType", "")
+            val resolvedEq = runCatching { EquipmentType.valueOf(eqStr) }.getOrNull() ?: fallbackEq
             ActiveAssignment(
                 contractId = a.getString("cid"),
                 originCode = a.getString("o"),
                 destCode = a.getString("d"),
                 cargo = CargoType.valueOf(a.getString("cargo")),
+                equipmentType = resolvedEq,
+                productName = a.optString("prodName", ""),
+                handlingTag = a.optString("prodTag", ""),
                 payloadTons = a.getDouble("p"),
                 totalDistanceKm = a.getDouble("td"),
                 traveledKm = a.getDouble("tr"),
@@ -255,6 +286,14 @@ class GameSaveStore(context: Context) {
             ageRating = o.optDouble("age", 1.0),
             liveryIndex = o.optInt("liv", 0),
             cargoConfig = o.optString("cfg", "Balanced"),
+            chassis = runCatching { ChassisConfig.valueOf(o.optString("chs", "")) }.getOrNull() ?: ChassisConfig.CHASSIS_4X2,
+            engine = runCatching { EngineOption.valueOf(o.optString("eng", "")) }.getOrNull() ?: EngineOption.ENG_D13_460,
+            cabin = runCatching { CabinOption.valueOf(o.optString("cab", "")) }.getOrNull() ?: CabinOption.CAB_SLEEPER,
+            tank = runCatching { TankOption.valueOf(o.optString("tnk", "")) }.getOrNull() ?: TankOption.TANK_1000,
+            tire = runCatching { TireOption.valueOf(o.optString("tir", "")) }.getOrNull() ?: TireOption.TIRE_ALL_ROUTE,
+            maxRangeKm = o.optInt("rng", 2400),
+            plateNumber = o.optString("plt", ""),
+            isGovRegistered = o.optBoolean("greg", false),
         )
     }
 

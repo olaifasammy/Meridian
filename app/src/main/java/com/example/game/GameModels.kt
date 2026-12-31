@@ -4,6 +4,8 @@ import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import com.example.R
+import com.example.audio.GameSfx
+import com.example.audio.MusicTrack
 import com.example.ui.theme.HighwayAmber
 import com.example.ui.theme.MaritimeCyan
 import com.example.ui.theme.SignalEmerald
@@ -22,7 +24,7 @@ enum class WorldRegion(
     val subtitle: String,
     val unlocked: Boolean,
 ) {
-    EUROPE("EU", "Europe", "10 real ports, airports & autobahn hubs", true),
+    EUROPE("EU", "Europe", "64 real ports, airports & highway hubs across Europe", true),
     NORTH_AMERICA("NA", "North America", "Transcontinental rail, port & I-80 corridors", false),
     AFRICA("AF", "Africa", "Atlantic, Mediterranean & Cape sea gateways", false),
     MIDDLE_EAST("ME", "Middle East", "Gulf air cargo & Suez maritime bridges", false),
@@ -75,6 +77,221 @@ enum class CargoType(
     INDUSTRIAL("Heavy Machinery", 1.35, 1.45),
     AGRI_BULK("Food & Produce", 1.12, 1.12),
 }
+
+enum class EquipmentType(
+    val displayName: String,
+    val shortLabel: String,
+    val mode: TransportMode,
+    val rateBonus: Double,
+    val payloadMultiplier: Double,
+    val upfitCost: Double,
+    val accent: Color,
+    val tagline: String,
+) {
+    // Highway Road Trailer & Rig Types
+    CURTAINSIDER(
+        displayName = "Curtain Side (Tautliner)",
+        shortLabel = "CURTAIN SIDE",
+        mode = TransportMode.ROAD,
+        rateBonus = 1.00,
+        payloadMultiplier = 1.00,
+        upfitCost = 4_200.0,
+        accent = HighwayAmber,
+        tagline = "Side-loading tarpaulin trailer for Euro-pallets, beverages & industrial retail.",
+    ),
+    DRY_VAN(
+        displayName = "Dry Box Van",
+        shortLabel = "DRY VAN",
+        mode = TransportMode.ROAD,
+        rateBonus = 1.08,
+        payloadMultiplier = 0.98,
+        upfitCost = 4_800.0,
+        accent = Color(0xFF90CAF9),
+        tagline = "Sealed weatherproof box trailer for electronics, parcels & ambient pharma.",
+    ),
+    REEFER(
+        displayName = "Refrigerated (Reefer)",
+        shortLabel = "REEFER",
+        mode = TransportMode.ROAD,
+        rateBonus = 1.24,
+        payloadMultiplier = 0.92,
+        upfitCost = 8_500.0,
+        accent = MaritimeCyan,
+        tagline = "Active -30°C to +15°C thermal trailer for biologics, fresh seafood & produce.",
+    ),
+    FLATBED(
+        displayName = "Flatbed / Open Deck",
+        shortLabel = "FLATBED",
+        mode = TransportMode.ROAD,
+        rateBonus = 1.12,
+        payloadMultiplier = 1.08,
+        upfitCost = 5_600.0,
+        accent = Color(0xFFFFB74D),
+        tagline = "Open-deck lashing platform for steel coils, glulam timber, pipes & prefab.",
+    ),
+    LOWBOY(
+        displayName = "Heavy Lowboy",
+        shortLabel = "HEAVY LOWBOY",
+        mode = TransportMode.ROAD,
+        rateBonus = 1.32,
+        payloadMultiplier = 1.26,
+        upfitCost = 13_500.0,
+        accent = Color(0xFFFF7043),
+        tagline = "Drop-deck multi-axle low-loader for excavators, turbines & CNC presses.",
+    ),
+    DOUBLE_TRAILER(
+        displayName = "Double Trailer (EcoCombi)",
+        shortLabel = "DOUBLE TRAILER",
+        mode = TransportMode.ROAD,
+        rateBonus = 1.22,
+        payloadMultiplier = 1.34,
+        upfitCost = 11_200.0,
+        accent = SignalEmerald,
+        tagline = "25.25m high-volume articulated B-double for dense linehaul & JIT auto plants.",
+    ),
+    INTERMODAL(
+        displayName = "Intermodal ISO Chassis",
+        shortLabel = "INTERMODAL",
+        mode = TransportMode.ROAD,
+        rateBonus = 1.14,
+        payloadMultiplier = 1.06,
+        upfitCost = 6_400.0,
+        accent = Color(0xFF4DD0E1),
+        tagline = "Twistlock skeletal chassis for 20ft/40ft/45ft sea-rail-road ISO containers.",
+    ),
+    TANKER(
+        displayName = "Bulk & Liquid Tanker",
+        shortLabel = "TANKER / SILO",
+        mode = TransportMode.ROAD,
+        rateBonus = 1.20,
+        payloadMultiplier = 1.05,
+        upfitCost = 9_600.0,
+        accent = Color(0xFFCE93D8),
+        tagline = "Pressurized stainless barrel & dry-bulk silo for olive oil, wine, chemicals & flour.",
+    ),
+
+    // Maritime Sea Vessel Rig Types
+    SEA_CONTAINER(
+        displayName = "Cellular Container Vessel",
+        shortLabel = "ISO VESSEL",
+        mode = TransportMode.SEA,
+        rateBonus = 1.05,
+        payloadMultiplier = 1.00,
+        upfitCost = 18_000.0,
+        accent = MaritimeCyan,
+        tagline = "20ft/40ft ISO container stacks linking deepwater terminals & feeder ports.",
+    ),
+    SEA_REEFER(
+        displayName = "Reefer Container Carrier",
+        shortLabel = "SEA REEFER",
+        mode = TransportMode.SEA,
+        rateBonus = 1.24,
+        payloadMultiplier = 0.94,
+        upfitCost = 24_000.0,
+        accent = Color(0xFF80DEEA),
+        tagline = "High-plug powered reefer slots for chilled seafood, citrus & cold pharma.",
+    ),
+    SEA_HEAVY_RORO(
+        displayName = "Heavy-Lift / Ro-Ro Carrier",
+        shortLabel = "HEAVY RO-RO",
+        mode = TransportMode.SEA,
+        rateBonus = 1.30,
+        payloadMultiplier = 1.18,
+        upfitCost = 29_000.0,
+        accent = HighwayAmber,
+        tagline = "Reinforced roll-on/roll-off deck for turbines, machinery, vehicles & steel.",
+    ),
+
+    // Air Cargo Deck Types
+    AIR_ULD(
+        displayName = "Main-Deck ULD Freighter",
+        shortLabel = "AIR ULD",
+        mode = TransportMode.AIR,
+        rateBonus = 1.06,
+        payloadMultiplier = 1.00,
+        upfitCost = 22_000.0,
+        accent = SignalEmerald,
+        tagline = "Rapid AKE/PMC palletized air deck for electronics, semiconductors & urgent express.",
+    ),
+    AIR_ENVIROTAINER(
+        displayName = "Active Pharma Envirotainer",
+        shortLabel = "AIR REEFER",
+        mode = TransportMode.AIR,
+        rateBonus = 1.28,
+        payloadMultiplier = 0.94,
+        upfitCost = 31_000.0,
+        accent = MaritimeCyan,
+        tagline = "Temperature-stabilized active air pods for global biologics & cryo vaccines.",
+    ),
+    AIR_OUTSIZED(
+        displayName = "Nose-Load Heavy Deck",
+        shortLabel = "OUTSIZED AIR",
+        mode = TransportMode.AIR,
+        rateBonus = 1.34,
+        payloadMultiplier = 1.15,
+        upfitCost = 38_000.0,
+        accent = HighwayAmber,
+        tagline = "Reinforced nose-door airframe deck for jet engines, lithography & heavy turbines.",
+    );
+
+    fun canHaul(required: EquipmentType): Boolean {
+        if (this == required) return true
+        return when (this) {
+            DOUBLE_TRAILER -> required == CURTAINSIDER || required == DRY_VAN
+            LOWBOY -> required == FLATBED
+            DRY_VAN -> required == CURTAINSIDER
+            CURTAINSIDER -> required == DRY_VAN
+            SEA_HEAVY_RORO -> required == SEA_CONTAINER
+            SEA_REEFER -> required == SEA_CONTAINER
+            AIR_OUTSIZED -> required == AIR_ULD
+            AIR_ENVIROTAINER -> required == AIR_ULD
+            else -> false
+        }
+    }
+
+    companion object {
+        fun forMode(mode: TransportMode): List<EquipmentType> = entries.filter { it.mode == mode }
+
+        fun resolveFromConfig(config: String, mode: TransportMode, templateId: String): EquipmentType {
+            runCatching { valueOf(config) }.getOrNull()?.takeIf { it.mode == mode }?.let { return it }
+            return when (config.lowercase()) {
+                "cold-chain" -> when (mode) {
+                    TransportMode.ROAD -> REEFER
+                    TransportMode.SEA -> SEA_REEFER
+                    TransportMode.AIR -> AIR_ENVIROTAINER
+                }
+                "heavy bulk" -> when (mode) {
+                    TransportMode.ROAD -> LOWBOY
+                    TransportMode.SEA -> SEA_HEAVY_RORO
+                    TransportMode.AIR -> AIR_OUTSIZED
+                }
+                "express tech" -> when (mode) {
+                    TransportMode.ROAD -> DRY_VAN
+                    TransportMode.SEA -> SEA_CONTAINER
+                    TransportMode.AIR -> AIR_ULD
+                }
+                else -> WorldCatalog.templates.firstOrNull { it.modelId == templateId }?.defaultEquipment
+                    ?: when (mode) {
+                        TransportMode.ROAD -> CURTAINSIDER
+                        TransportMode.SEA -> SEA_CONTAINER
+                        TransportMode.AIR -> AIR_ULD
+                    }
+            }
+        }
+    }
+}
+
+@Immutable
+data class FreightProduct(
+    val id: String,
+    val name: String,
+    val category: CargoType,
+    val equipmentType: EquipmentType,
+    val handlingTag: String,
+    val minTons: Int,
+    val maxTons: Int,
+    val rateMultiplier: Double = 1.0,
+)
 
 enum class UnitStatus(val label: String) {
     IDLE("IDLE"),
@@ -171,9 +388,19 @@ data class FleetTemplate(
     val upkeepPerHour: Double,
     val minReputation: Int = 1,
     val specTag: String,
+    val defaultEquipment: EquipmentType = when (mode) {
+        TransportMode.ROAD -> EquipmentType.CURTAINSIDER
+        TransportMode.SEA -> EquipmentType.SEA_CONTAINER
+        TransportMode.AIR -> EquipmentType.AIR_ULD
+    },
     val engineSpec: String = "Euro 6 Turbo Diesel",
     val co2Rating: String = "B+",
     val description: String = "Engineered for high-uptime commercial logistics.",
+    val defaultChassis: ChassisConfig = ChassisConfig.CHASSIS_4X2,
+    val defaultEngine: EngineOption = EngineOption.ENG_D13_460,
+    val defaultCabin: CabinOption = CabinOption.CAB_SLEEPER,
+    val defaultTank: TankOption = TankOption.TANK_1000,
+    val defaultTire: TireOption = TireOption.TIRE_ALL_ROUTE,
 )
 
 @Immutable
@@ -182,6 +409,9 @@ data class ActiveAssignment(
     val originCode: String,
     val destCode: String,
     val cargo: CargoType,
+    val equipmentType: EquipmentType = EquipmentType.CURTAINSIDER,
+    val productName: String = "",
+    val handlingTag: String = "",
     val payloadTons: Double,
     val totalDistanceKm: Double,
     val traveledKm: Double,
@@ -195,6 +425,8 @@ data class ActiveAssignment(
 ) {
     val progress: Float
         get() = (traveledKm / totalDistanceKm.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
+    val displayProduct: String
+        get() = productName.ifBlank { cargo.label }
 }
 
 @Immutable
@@ -224,7 +456,27 @@ data class FleetUnit(
     val ageRating: Double = 1.0,
     val liveryIndex: Int = 0,
     val cargoConfig: String = "Balanced",
+    val chassis: ChassisConfig = ChassisConfig.CHASSIS_4X2,
+    val engine: EngineOption = EngineOption.ENG_D13_460,
+    val cabin: CabinOption = CabinOption.CAB_SLEEPER,
+    val tank: TankOption = TankOption.TANK_1000,
+    val tire: TireOption = TireOption.TIRE_ALL_ROUTE,
+    val maxRangeKm: Int = 2400,
+    val plateNumber: String = "",
+    val isGovRegistered: Boolean = false,
 ) {
+    val resolvedEquipment: EquipmentType
+        get() = EquipmentType.resolveFromConfig(cargoConfig, mode, templateId)
+    val wearFactor: Double
+        get() = if (mode == TransportMode.ROAD) {
+            (chassis.wearFactor * engine.wearFactor * tire.wearFactor).coerceIn(0.55, 1.35)
+        } else 1.0
+    val fatigueFactor: Double
+        get() = if (mode == TransportMode.ROAD) cabin.fatigueFactor.coerceIn(0.65, 1.25) else 1.0
+    val gripSafetyFactor: Double
+        get() = if (mode == TransportMode.ROAD) tire.gripSafetyFactor else 1.0
+    val displayPlate: String
+        get() = plateNumber.ifBlank { "EU-TMP-${id.takeLast(3).uppercase()}" }
     val effectivePurchasePrice: Double
         get() = if (purchasePrice > 0.0) purchasePrice
         else WorldCatalog.templates.firstOrNull { it.modelId == templateId }?.purchasePrice ?: 68_000.0
@@ -250,6 +502,13 @@ data class ContractOffer(
     val destCode: String,
     val mode: TransportMode,
     val cargo: CargoType,
+    val equipmentType: EquipmentType = when (mode) {
+        TransportMode.ROAD -> EquipmentType.CURTAINSIDER
+        TransportMode.SEA -> EquipmentType.SEA_CONTAINER
+        TransportMode.AIR -> EquipmentType.AIR_ULD
+    },
+    val productName: String = cargo.label,
+    val handlingTag: String = "STANDARD",
     val payloadTons: Double,
     val distanceKm: Double,
     val basePayout: Double,
@@ -339,6 +598,11 @@ data class MeridianUiState(
     val showShopSheet: Boolean = false,
     val showResetConfirm: Boolean = false,
     val soundEnabled: Boolean = true,
+    val musicEnabled: Boolean = true,
+    val ambientEnabled: Boolean = true,
+    val sfxEnabled: Boolean = true,
+    val selectedMusicTrack: MusicTrack = MusicTrack.HORIZON_CRUISE,
+    val sfxEvent: Pair<GameSfx, Long>? = null,
     val lastToast: String? = null,
 ) {
     fun hubLevelOf(code: String): Int = hubLevels[code] ?: 1

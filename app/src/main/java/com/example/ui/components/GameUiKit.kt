@@ -1,7 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -306,6 +313,11 @@ fun RadialArcGauge(
     modifier: Modifier = Modifier,
     size: Dp = 56.dp,
 ) {
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 520),
+        label = "radial_gauge_sweep",
+    )
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -331,7 +343,7 @@ fun RadialArcGauge(
                 drawArc(
                     color = color,
                     startAngle = 135f,
-                    sweepAngle = 270f * fraction.coerceIn(0f, 1f),
+                    sweepAngle = 270f * animatedFraction,
                     useCenter = false,
                     topLeft = Offset(inset, inset),
                     size = arcSize,
@@ -414,18 +426,33 @@ fun RouteTrackGraphic(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
+    val infinite = rememberInfiniteTransition(label = "route_track_flow")
+    val flowPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "route_signal_pos",
+    )
     Canvas(modifier = modifier.height(14.dp)) {
         val cy = size.height / 2f
         val startX = 4.dp.toPx()
         val endX = size.width - 6.dp.toPx()
+        val spanStart = startX + 4.dp.toPx()
+        val spanEnd = (endX - 4.dp.toPx()).coerceAtLeast(spanStart + 4f)
         drawCircle(color = accent, radius = 3.dp.toPx(), center = Offset(startX, cy))
         drawLine(
-            color = accent.copy(alpha = 0.55f),
-            start = Offset(startX + 4.dp.toPx(), cy),
-            end = Offset(endX - 4.dp.toPx(), cy),
+            color = accent.copy(alpha = 0.42f),
+            start = Offset(spanStart, cy),
+            end = Offset(spanEnd, cy),
             strokeWidth = 2.dp.toPx(),
             cap = StrokeCap.Round,
         )
+        val dotX = spanStart + (spanEnd - spanStart) * flowPhase
+        drawCircle(color = accent.copy(alpha = 0.32f), radius = 4.2.dp.toPx(), center = Offset(dotX, cy))
+        drawCircle(color = Color.White.copy(alpha = 0.9f), radius = 1.8.dp.toPx(), center = Offset(dotX, cy))
         drawCircle(color = accent, radius = 3.dp.toPx(), center = Offset(endX, cy))
     }
 }

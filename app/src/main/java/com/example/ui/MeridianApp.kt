@@ -1,7 +1,15 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,13 +43,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,25 +55,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.audio.GameSfx
+import com.example.audio.MeridianAudioManager
 import com.example.game.GameTab
 import com.example.game.MeridianViewModel
 import com.example.game.TransportMode
 import androidx.compose.foundation.border
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import com.example.ui.components.LivePulseDot
+import com.example.ui.components.MeridianFloatingToastHost
 import com.example.ui.components.RealtimeButtonGuideBar
 import com.example.ui.components.TelemetryTopHud
 import com.example.ui.components.VehicleGpsInspector
 import com.example.ui.components.WelcomeCommanderDialog
+import com.example.ui.components.directionalSlideTransform
 import com.example.ui.screens.CompanyProfileScreen
+import com.example.ui.components.DispatchContractDialog
 import com.example.ui.screens.ContractsScreen
 import com.example.ui.screens.DealershipScreen
-import com.example.ui.screens.DispatchContractDialog
 import com.example.ui.screens.DispatchMapScreen
 import com.example.ui.screens.FinanceScreen
 import com.example.ui.screens.FleetScreen
@@ -90,15 +105,49 @@ fun MeridianApp(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
-    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var locateUnitRequest by remember { mutableStateOf<Pair<String, Long>?>(null) }
 
-    LaunchedEffect(uiState.lastToast) {
-        val msg = uiState.lastToast
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeToast()
+    LaunchedEffect(Unit) {
+        MeridianAudioManager.init(context)
+    }
+
+    LaunchedEffect(
+        uiState.soundEnabled,
+        uiState.musicEnabled,
+        uiState.ambientEnabled,
+        uiState.sfxEnabled,
+        uiState.selectedMusicTrack,
+        uiState.showWelcomeScreen,
+        uiState.showSetupWizard,
+    ) {
+        MeridianAudioManager.updateSettings(
+            soundEnabled = uiState.soundEnabled,
+            musicEnabled = uiState.musicEnabled,
+            ambientEnabled = uiState.ambientEnabled,
+            sfxEnabled = uiState.sfxEnabled,
+            musicTrack = uiState.selectedMusicTrack,
+            inGameSession = !uiState.showWelcomeScreen && !uiState.showSetupWizard,
+        )
+    }
+
+    LaunchedEffect(uiState.sfxEvent) {
+        val ev = uiState.sfxEvent ?: return@LaunchedEffect
+        MeridianAudioManager.playSfx(ev.first)
+        viewModel.consumeSfxEvent()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> MeridianAudioManager.onForegroundChanged(true)
+                Lifecycle.Event.ON_PAUSE -> MeridianAudioManager.onForegroundChanged(false)
+                else -> Unit
+            }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     BackHandler(
@@ -151,7 +200,6 @@ fun MeridianApp(
     Scaffold(
         containerColor = ObsidianCanvas,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TelemetryTopHud(
                 uiState = uiState,
@@ -178,6 +226,7 @@ fun MeridianApp(
                 highlightedTab = highlightedTab,
                 onTabSelected = { tab ->
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    MeridianAudioManager.playSfx(GameSfx.TAP_CLICK)
                     viewModel.selectTab(tab)
                 },
             )
@@ -188,8 +237,9 @@ fun MeridianApp(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            Crossfade(
+            AnimatedContent(
                 targetState = uiState.activeTab,
+                transitionSpec = directionalSlideTransform(orderOf = { it.ordinal }, durationMs = 240),
                 label = "meridian_tabs",
             ) { tab ->
                 when (tab) {
@@ -242,6 +292,10 @@ fun MeridianApp(
                         onUpdateCargoConfig = { id, cfg ->
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.updateUnitCargoConfig(id, cfg)
+                        },
+                        onUpdateMechanics = { id, cfg ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.updateUnitMechanics(id, cfg)
                         },
                         onRestDriver = viewModel::restDriver,
                         onInspectGps = { id ->
@@ -321,24 +375,31 @@ fun MeridianApp(
                 viewModel.dispatchUnit(unit.id, contract)
             },
             onOpenShop = { viewModel.setShowShopSheet(true) },
+            onOpenFleet = { viewModel.selectTab(GameTab.FLEET) },
             onDismiss = { viewModel.openDispatchSheet(null) },
         )
     }
 
-    if (uiState.showShopSheet) {
+    AnimatedVisibility(
+        visible = uiState.showShopSheet,
+        enter = slideInVertically(
+            initialOffsetY = { it / 5 },
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f),
+        ) + fadeIn(tween(200)),
+        exit = slideOutVertically(
+            targetOffsetY = { it / 5 },
+            animationSpec = tween(180),
+        ) + fadeOut(tween(150)),
+    ) {
         DealershipScreen(
             uiState = uiState,
             onSelectManufacturer = { brandId ->
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 viewModel.selectManufacturer(brandId)
             },
-            onBuyCash = { tpl ->
+            onBuyConfigured = { tpl, cfg, hubCode, financeHalf ->
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                viewModel.buyVehicle(tpl, financeHalf = false)
-            },
-            onFinanceHalf = { tpl ->
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                viewModel.buyVehicle(tpl, financeHalf = true)
+                viewModel.buyConfiguredVehicle(tpl, cfg, hubCode, financeHalf)
             },
             onClose = { viewModel.setShowShopSheet(false) },
         )
@@ -368,16 +429,43 @@ fun MeridianApp(
         )
     }
 
-    if (uiState.showProfileSheet) {
+    AnimatedVisibility(
+        visible = uiState.showProfileSheet,
+        enter = slideInVertically(
+            initialOffsetY = { it / 5 },
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f),
+        ) + fadeIn(tween(200)),
+        exit = slideOutVertically(
+            targetOffsetY = { it / 5 },
+            animationSpec = tween(180),
+        ) + fadeOut(tween(150)),
+    ) {
         CompanyProfileScreen(
             uiState = uiState,
             onSelectDivision = { mode ->
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                MeridianAudioManager.playSfx(GameSfx.TAP_CLICK)
                 viewModel.setActiveDivision(mode)
             },
             onToggleSound = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 viewModel.toggleSound()
+            },
+            onToggleMusic = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.toggleMusic()
+            },
+            onToggleAmbient = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.toggleAmbient()
+            },
+            onToggleSfx = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.toggleSfx()
+            },
+            onSelectMusicTrack = { track ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.selectMusicTrack(track)
             },
             onReplayGuide = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -413,6 +501,12 @@ fun MeridianApp(
             )
         }
     }
+
+    // Custom animated floating tactical toast overlay (rendered above sheets & HUD)
+    MeridianFloatingToastHost(
+        message = uiState.lastToast,
+        onConsume = { viewModel.consumeToast() },
+    )
 }
 
 private data class NavEntry(
@@ -466,8 +560,16 @@ private fun MeridianBottomBar(
                 entries.forEach { entry ->
                     val selected = activeTab == entry.tab
                     val isGuideTarget = highlightedTab == entry.tab
-                    val iconTint = if (selected) com.example.ui.theme.InkDark else if (isGuideTarget) SignalEmerald else InkMuted
-                    val labelColor = if (selected) activeAccent else if (isGuideTarget) SignalEmerald else InkMuted
+                    val iconTint by animateColorAsState(
+                        targetValue = if (selected) com.example.ui.theme.InkDark else if (isGuideTarget) SignalEmerald else InkMuted,
+                        animationSpec = tween(220),
+                        label = "nav_icon_${entry.tab.name}",
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = if (selected) activeAccent else if (isGuideTarget) SignalEmerald else InkMuted,
+                        animationSpec = tween(220),
+                        label = "nav_label_${entry.tab.name}",
+                    )
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -516,13 +618,12 @@ private fun MeridianBottomBar(
                                 )
                             }
                             if (entry.tab == GameTab.FLEET && fleetAlertCount > 0) {
-                                Box(
+                                LivePulseDot(
+                                    color = CriticalCoral,
+                                    size = 7.dp,
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .offset(x = 2.dp, y = (-2).dp)
-                                        .size(9.dp)
-                                        .clip(CircleShape)
-                                        .background(CriticalCoral),
+                                        .offset(x = 3.dp, y = (-3).dp),
                                 )
                             }
                         }

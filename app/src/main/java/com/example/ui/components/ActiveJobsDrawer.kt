@@ -467,12 +467,16 @@ private fun DrawerJobRow(
                         Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = unit.mode.accent, modifier = Modifier.size(11.dp))
                         Text(asg.destCode, style = MonoSmall.copy(color = InkSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold))
                         Text(
-                            text = "• ${asg.cargo.label}",
-                            style = MaterialTheme.typography.bodySmall.copy(color = InkMuted, fontSize = 9.5.sp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            text = "• ${asg.equipmentType.shortLabel}",
+                            style = MonoSmall.copy(color = asg.equipmentType.accent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
                         )
                     }
+                    Text(
+                        text = asg.displayProduct,
+                        style = MaterialTheme.typography.bodySmall.copy(color = InkMuted, fontSize = 9.5.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             Column(horizontalAlignment = Alignment.End) {

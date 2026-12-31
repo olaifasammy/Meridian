@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -137,6 +139,8 @@ fun SetupWizardScreen(
     modifier: Modifier = Modifier,
 ) {
     var step by remember { mutableIntStateOf(0) }
+    var launched by remember { mutableStateOf(false) }
+    val safeStep = step.coerceIn(0, wizardSteps.lastIndex)
     var companyName by remember { mutableStateOf("EuroLine Freight") }
     var selectedRegion by remember { mutableStateOf(WorldRegion.EUROPE) }
 
@@ -188,17 +192,17 @@ fun SetupWizardScreen(
     }
     val selectedTemplate = starterTemplates.firstOrNull { it.modelId == selectedTemplateId } ?: starterTemplates.first()
 
-    val routeSpend = if (step >= 3) routeQuote.purchaseCost else 0.0
+    val routeSpend = if (safeStep >= 3) routeQuote.purchaseCost else 0.0
     val assetCost = MeridianViewModel.starterWizardPrice(selectedTemplate)
-    val assetSpend = if (step >= 4) assetCost else 0.0
+    val assetSpend = if (safeStep >= 4) assetCost else 0.0
     val remainingCash = (MeridianViewModel.WIZARD_STARTUP_GRANT - routeSpend - assetSpend).coerceAtLeast(0.0)
 
     val handleBack: () -> Unit = {
-        if (step > 0) step -= 1 else onCancel()
+        if (safeStep > 0) step = (safeStep - 1).coerceAtLeast(0) else onCancel()
     }
     BackHandler(onBack = handleBack)
 
-    val activeAccent = when (step) {
+    val activeAccent = when (safeStep) {
         1 -> MaritimeCyan
         2 -> SignalEmerald
         3, 4 -> routeQuote.mode.accent
@@ -235,11 +239,11 @@ fun SetupWizardScreen(
                     }
                     Column {
                         Text(
-                            text = "STEP ${step + 1} OF 5  •  ${wizardSteps[step].first.uppercase(Locale.US)}",
+                            text = "STEP ${safeStep + 1} OF ${wizardSteps.size}  •  ${wizardSteps[safeStep].first.uppercase(Locale.US)}",
                             style = MonoSmall.copy(color = activeAccent, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 0.8.sp),
                         )
                         Text(
-                            text = when (step) {
+                            text = when (safeStep) {
                                 0 -> "Welcome, Commander"
                                 1 -> "Choose Your Region"
                                 2 -> "Pick 1 of 3 Starter Hubs"
@@ -267,13 +271,17 @@ fun SetupWizardScreen(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 wizardSteps.forEachIndexed { idx, (label, icon) ->
-                    val done = idx < step
-                    val active = idx == step
-                    val color = when {
-                        done -> SignalEmerald
-                        active -> activeAccent
-                        else -> HairlineBorder
-                    }
+                    val done = idx < safeStep
+                    val active = idx == safeStep
+                    val color by animateColorAsState(
+                        targetValue = when {
+                            done -> SignalEmerald
+                            active -> activeAccent
+                            else -> HairlineBorder
+                        },
+                        animationSpec = tween(260),
+                        label = "wiz_step_color_$idx",
+                    )
                     Column(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -292,7 +300,11 @@ fun SetupWizardScreen(
 
         // === STEP CONTENT ===
         Box(modifier = Modifier.weight(1f)) {
-            Crossfade(targetState = step, label = "wizard_step") { currentStep ->
+            AnimatedContent(
+                targetState = safeStep,
+                transitionSpec = com.example.ui.components.directionalSlideTransform(orderOf = { it }, durationMs = 260),
+                label = "wizard_step",
+            ) { currentStep ->
                 when (currentStep) {
                     0 -> WizardStepCompany(
                         companyName = companyName,
@@ -346,7 +358,7 @@ fun SetupWizardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (step > 0) {
+                if (safeStep > 0) {
                     GameSteelButton(
                         text = "Back",
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -356,14 +368,14 @@ fun SetupWizardScreen(
                         modifier = Modifier.weight(0.36f),
                     )
                 }
-                if (step < 4) {
-                    val canProceed = when (step) {
+                if (safeStep < wizardSteps.lastIndex) {
+                    val canProceed = when (safeStep) {
                         0 -> companyName.trim().length >= 2
                         1 -> selectedRegion.unlocked
                         else -> true
                     }
                     GameActionButton(
-                        text = when (step) {
+                        text = when (safeStep) {
                             0 -> "Choose Region"
                             1 -> "Pick ${selectedRegion.code} Hub"
                             2 -> "Lock ${hqHub.code} Free"
@@ -373,14 +385,14 @@ fun SetupWizardScreen(
                         accent = activeAccent,
                         contentColor = InkDark,
                         enabled = canProceed,
-                        sublabel = when (step) {
+                        sublabel = when (safeStep) {
                             2 -> "$0 • UPGRADABLE TO LV ${hqHub.maxLevel}"
                             3 -> "FEE -$${formatCompact(routeQuote.purchaseCost)} • +$${formatCompact(routeDetail.estimatedNetProfit)}/TRIP"
                             else -> null
                         },
                         testTagName = "wizard_next_button",
-                        onClick = { step += 1 },
-                        modifier = Modifier.weight(if (step > 0) 0.64f else 1f),
+                        onClick = { step = (step + 1).coerceAtMost(wizardSteps.lastIndex) },
+                        modifier = Modifier.weight(if (safeStep > 0) 0.64f else 1f),
                     )
                 } else {
                     GameActionButton(
@@ -388,17 +400,21 @@ fun SetupWizardScreen(
                         icon = Icons.Rounded.RocketLaunch,
                         accent = SignalEmerald,
                         contentColor = InkDark,
+                        enabled = !launched,
                         sublabel = "+$${formatCompact(MeridianViewModel.FOUNDER_BONUS_CASH)} & +${MeridianViewModel.FOUNDER_BONUS_GOLD}G BONUS",
                         testTagName = "wizard_launch_button",
                         onClick = {
-                            onComplete(
-                                companyName.trim().ifBlank { "Meridian Europe" },
-                                selectedRegion,
-                                hqHub.code,
-                                selectedDestCode,
-                                routeQuote.mode,
-                                selectedTemplate,
-                            )
+                            if (!launched) {
+                                launched = true
+                                onComplete(
+                                    companyName.trim().ifBlank { "Meridian Europe" },
+                                    selectedRegion,
+                                    hqHub.code,
+                                    selectedDestCode,
+                                    routeQuote.mode,
+                                    selectedTemplate,
+                                )
+                            }
                         },
                         modifier = Modifier.weight(0.64f),
                     )
@@ -534,7 +550,8 @@ private fun WizardStepRegion(
                     }
                     Text(region.subtitle, style = MaterialTheme.typography.bodySmall.copy(color = if (region.unlocked) InkSecondary else InkMuted, fontSize = 11.sp))
                     if (region.unlocked) {
-                        Text("3 starter hubs free  •  7 premium mega-hubs purchasable", style = MonoSmall.copy(color = SignalEmerald, fontSize = 9.sp, fontWeight = FontWeight.Bold))
+                        val purchasableCount = (WorldCatalog.activeRegionHubs.size - 3).coerceAtLeast(0)
+                        Text("3 starter hubs free  •  $purchasableCount regional & mega-hubs purchasable", style = MonoSmall.copy(color = SignalEmerald, fontSize = 9.sp, fontWeight = FontWeight.Bold))
                     }
                 }
                 if (region.unlocked) {
@@ -564,7 +581,10 @@ private fun WizardStepStarterHubs(
     onSelectHq: (String) -> Unit,
 ) {
     val premiumHubs = remember(region) {
-        WorldCatalog.activeRegionHubs.filterNot { it.isStarterHub }.sortedByDescending { it.unlockCost }
+        WorldCatalog.activeRegionHubs.filter { !it.isStarterHub && it.maxLevel >= 5 }.sortedByDescending { it.unlockCost }
+    }
+    val regionalCount = remember(region) {
+        WorldCatalog.activeRegionHubs.count { !it.isStarterHub && it.maxLevel < 5 }
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 18.dp)) {
@@ -641,7 +661,7 @@ private fun WizardStepStarterHubs(
             GameSectionStrip(title = "PREMIUM MEGA-HUBS (PURCHASE IN-GAME)", accent = HighwayAmber, trailing = "MAX LV 5")
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Earn profits at your starter depot to buy Europe's highest-demand mega-hubs:",
+                    text = "Earn profits at your starter depot to unlock $regionalCount regional cities and Europe's top mega-hubs:",
                     style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary, fontSize = 11.sp),
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -834,7 +854,7 @@ private fun WizardStepAssetAndLaunch(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(tpl.modelName, fontFamily = SpaceGroteskFont, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = InkWhite)
-                    Text("${tpl.payloadTons.toInt()}t • ${tpl.cruiseSpeedKmh.toInt()} km/h • ${tpl.specTag}", style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp))
+                    Text("${tpl.defaultEquipment.shortLabel} • ${tpl.payloadTons.toInt()}t • ${tpl.cruiseSpeedKmh.toInt()} km/h", style = MonoSmall.copy(color = tpl.defaultEquipment.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold))
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     if (subsidized) {

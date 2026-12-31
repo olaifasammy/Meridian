@@ -59,12 +59,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
+import com.example.audio.MeridianAudioManager
 import com.example.game.FleetUnit
 import com.example.game.TransportMode
 import com.example.game.UnitStatus
-import com.example.game.VehicleSoundEngine
 import com.example.game.WorldCatalog
 import com.example.game.formatCompact
+import com.example.media.MediaLibrary
 import com.example.ui.theme.CriticalCoral
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HighwayAmber
@@ -102,21 +104,20 @@ fun VehicleGpsInspector(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val soundEngine = remember { VehicleSoundEngine() }
     val isMoving = unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED
     var showRepairConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(unit.id, unit.mode, isMoving, soundEnabled) {
         if (soundEnabled) {
-            soundEngine.start(unit.mode, isMoving)
+            MeridianAudioManager.startDivisionAmbient(unit.mode, isMoving)
         } else {
-            soundEngine.stop()
+            MeridianAudioManager.stopAmbient()
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            soundEngine.stop()
+            MeridianAudioManager.stopAmbient()
         }
     }
 
@@ -198,19 +199,12 @@ fun VehicleGpsInspector(
         else -> CriticalCoral
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color(0x6602050B))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss,
-            ),
+    AnimatedSheetOverlay(
+        onDismiss = onDismiss,
+        modifier = modifier,
     ) {
         Column(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(
@@ -307,12 +301,29 @@ fun VehicleGpsInspector(
                                 )
                             }
                         }
-                        Text(
-                            text = "${unit.modelName}  •  ${unit.driverName}",
-                            style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary, fontSize = 11.sp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        val driverAsset = remember(unit.driverName, unit.mode) {
+                            MediaLibrary.Drivers.resolve(unit.driverName, unit.mode)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            MeridianAsyncImage(
+                                modelRes = driverAsset.portraitRes,
+                                contentDescription = driverAsset.displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, driverAsset.uniformAccent, CircleShape),
+                            )
+                            Text(
+                                text = "${unit.modelName}  •  ${driverAsset.displayName}",
+                                style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary, fontSize = 11.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 
@@ -460,16 +471,31 @@ fun VehicleGpsInspector(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "MANIFEST LOAD",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = InkMuted, fontSize = 8.5.sp),
+                                )
+                                Text(
+                                    text = asg.equipmentType.shortLabel,
+                                    style = MonoSmall.copy(color = asg.equipmentType.accent, fontWeight = FontWeight.Bold, fontSize = 8.5.sp),
+                                )
+                                if (asg.handlingTag.isNotBlank()) {
+                                    Text(
+                                        text = asg.handlingTag,
+                                        style = MonoSmall.copy(color = InkSecondary, fontSize = 8.sp),
+                                    )
+                                }
+                            }
                             Text(
-                                text = "MANIFEST LOAD",
-                                style = MaterialTheme.typography.labelSmall.copy(color = InkMuted, fontSize = 8.5.sp),
-                            )
-                            Text(
-                                text = "${asg.cargo.label}  •  ${String.format(Locale.US, "%.0f", asg.payloadTons)} t",
-                                style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                                text = "${asg.displayProduct}  •  ${String.format(Locale.US, "%.0f", asg.payloadTons)} t",
+                                style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 text = "PAYOUT",

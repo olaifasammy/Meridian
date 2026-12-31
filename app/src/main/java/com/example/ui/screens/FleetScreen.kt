@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DirectionsBoat
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -67,24 +71,42 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.Surface
+import com.example.game.CabinOption
+import com.example.game.ChassisConfig
+import com.example.game.EngineOption
+import com.example.game.EquipmentType
 import com.example.game.FleetUnit
 import com.example.game.MeridianUiState
+import com.example.game.RealTrailerCatalog
+import com.example.game.TankOption
+import com.example.game.TireOption
 import com.example.game.TransportMode
+import com.example.game.TruckBuildConfig
 import com.example.game.UnitStatus
+import com.example.game.VehiclePhysics
 import com.example.game.WorldCatalog
 import com.example.game.formatCompact
+import com.example.media.MediaLibrary
 import com.example.ui.components.ConfirmSpendDialog
 import com.example.ui.components.GameActionButton
 import com.example.ui.components.GameSectionStrip
 import com.example.ui.components.GameSteelButton
 import com.example.ui.components.MeridianAsyncImage
+import com.example.ui.components.PlateStampDialog
 import com.example.ui.components.SpendDetailLine
+import com.example.ui.components.TruckBlueprintStage
+import com.example.ui.components.VEHICLE_LIVERY_PRESETS
 import com.example.ui.components.gameCockpitBackground
+import com.example.ui.components.studioRenderFor
 import com.example.ui.theme.CriticalCoral
+import com.example.ui.theme.ElevatedCard
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HighwayAmber
 import com.example.ui.theme.InkDark
@@ -97,6 +119,7 @@ import com.example.ui.theme.MonoMedium
 import com.example.ui.theme.MonoSmall
 import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.SignalEmerald
+import com.example.ui.theme.SlateSurface
 import com.example.ui.theme.SpaceGroteskFont
 import com.example.ui.theme.StrongBorder
 import java.util.Locale
@@ -110,6 +133,15 @@ private enum class GarageView {
     LIVERY_STUDIO,
 }
 
+private enum class WorkshopTab(val label: String) {
+    TRAILER("TRAILER"),
+    ENGINE("ENGINE HP"),
+    CHASSIS("CHASSIS"),
+    CAB_TANKS("CAB & TANKS"),
+    TIRES("TIRES"),
+    PAINT_PLATE("PAINT & PLATE"),
+}
+
 private enum class FleetSort(val label: String) {
     NAME("Name A-Z"),
     WEAR("Wear High"),
@@ -117,15 +149,7 @@ private enum class FleetSort(val label: String) {
     USE("Use %"),
 }
 
-private val LIVERY_PRESETS = listOf(
-    "Meridian Amber" to Color(0xFFF5A623),
-    "Alpine Emerald" to Color(0xFF10D98D),
-    "Nordic Cyan" to Color(0xFF29B6F6),
-    "Royal Steel" to Color(0xFF94A3B8),
-    "Express Coral" to Color(0xFFF25F5C),
-)
-
-private val CARGO_CONFIGS = listOf("Balanced", "Cold-Chain", "Express Tech", "Heavy Bulk")
+private val LIVERY_PRESETS = VEHICLE_LIVERY_PRESETS
 
 /**
  * Playrion Airlines Manager-inspired 3-tier Fleet Garage Management Console:
@@ -144,6 +168,7 @@ fun FleetScreen(
     onSellUnit: (String) -> Unit,
     onUpdateLivery: (String, Int) -> Unit,
     onUpdateCargoConfig: (String, String) -> Unit,
+    onUpdateMechanics: (String, TruckBuildConfig) -> Unit,
     onRestDriver: (String) -> Unit,
     onInspectGps: (String) -> Unit,
     onGoToContracts: () -> Unit,
@@ -166,8 +191,9 @@ fun FleetScreen(
         }
     }
 
-    Crossfade(
+    AnimatedContent(
         targetState = view,
+        transitionSpec = com.example.ui.components.directionalSlideTransform(orderOf = { it.ordinal }, durationMs = 240),
         label = "garage_tier_switch",
         modifier = modifier
             .fillMaxSize()
@@ -242,10 +268,10 @@ fun FleetScreen(
             GarageView.LIVERY_STUDIO -> GarageLiveryStudio(
                 divisionFleet = divisionFleet.ifEmpty { uiState.fleet },
                 initialUnitId = selectedUnitId,
+                currentCash = uiState.cash,
                 accent = activeDiv.accent,
                 onBack = { view = GarageView.HUB },
-                onSelectLivery = onUpdateLivery,
-                onSelectConfig = onUpdateCargoConfig,
+                onUpdateMechanics = onUpdateMechanics,
             )
         }
     }
@@ -513,8 +539,8 @@ private fun GarageHubLanding(
                     modifier = Modifier.weight(1f),
                 )
                 GarageModuleTile(
-                    title = "Livery & Bay",
-                    subtitle = "Paint & cargo setup",
+                    title = "Workshop Bay",
+                    subtitle = "Parts, paint & plates",
                     icon = Icons.Rounded.Palette,
                     accent = Color(0xFFB388FF),
                     badge = null,
@@ -775,9 +801,10 @@ private fun GarageFleetTable(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "${unit.callsign} • ${unit.payloadTons.toInt()}t",
-                                    style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp),
+                                    text = "${unit.callsign} • ${unit.resolvedEquipment.shortLabel} • ${unit.payloadTons.toInt()}t",
+                                    style = MonoSmall.copy(color = unit.resolvedEquipment.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold),
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -942,12 +969,44 @@ private fun GarageUnitDetails(
         TransportMode.AIR -> 460.0
     }) + 450.0).roundToInt().toDouble()
 
+    val tpl = WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }
+    var showDetailXray by remember(unit.id) { mutableStateOf(false) }
+    val unitConfig = remember(unit) {
+        TruckBuildConfig(
+            equipmentType = unit.resolvedEquipment,
+            chassis = unit.chassis,
+            engine = unit.engine,
+            cabin = unit.cabin,
+            tank = unit.tank,
+            tire = unit.tire,
+            liveryIndex = unit.liveryIndex,
+            plateNumber = unit.displayPlate,
+        )
+    }
+    val unitSpecs = remember(unit, tpl) {
+        if (tpl != null) VehiclePhysics.compute(tpl, unitConfig)
+        else com.example.game.ComputedVehicleSpecs(
+            totalPurchasePrice = unit.effectivePurchasePrice,
+            payloadTons = unit.payloadTons,
+            cruiseSpeedKmh = unit.cruiseSpeedKmh,
+            fuelBurnPerKm = unit.fuelBurnPerKm,
+            maxRangeKm = unit.maxRangeKm,
+            upkeepPerHour = unit.upkeepPerHour,
+            wearFactor = unit.wearFactor,
+            fatigueFactor = unit.fatigueFactor,
+            gripSafetyFactor = unit.gripSafetyFactor,
+            horsepower = unit.engine.hp,
+            torqueNm = unit.engine.torqueNm,
+            gcwTons = unit.chassis.gcwLimitTons,
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        // Top Header Bar (Playrion "Vehicle details")
+        // Top Header Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -975,29 +1034,41 @@ private fun GarageUnitDetails(
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(liveryColor))
 
-        // Vehicle Showcase Stage with Prev/Next arrows
+        // Vehicle Showcase Stage (3D Studio Render <-> X-Ray CAD Hologram)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(175.dp),
+                .height(200.dp),
         ) {
-            MeridianAsyncImage(
-                modelRes = unit.mode.imageRes,
-                contentDescription = unit.modelName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color(0x88050B16),
-                            0.65f to Color(0x44050B16),
-                            1.0f to ObsidianCanvas,
+            if (unit.mode == TransportMode.ROAD && showDetailXray) {
+                TruckBlueprintStage(
+                    config = unitConfig,
+                    specs = unitSpecs,
+                    manufacturerId = tpl?.manufacturerId ?: "volvo",
+                    platePreview = unit.displayPlate,
+                    isGovRegistered = unit.isGovRegistered,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                MeridianAsyncImage(
+                    modelRes = studioRenderFor(tpl?.manufacturerId, unit.mode),
+                    contentDescription = unit.modelName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color(0x99050B16),
+                                0.55f to Color(0x28050B16),
+                                1.0f to ObsidianCanvas,
+                            ),
                         ),
-                    ),
-            )
+                )
+            }
+
             // Identity bar
             Row(
                 modifier = Modifier
@@ -1048,6 +1119,76 @@ private fun GarageUnitDetails(
                     modifier = Modifier.align(Alignment.CenterEnd).testTag("detail_next_unit"),
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next vehicle", tint = InkWhite, modifier = Modifier.size(32.dp))
+                }
+            }
+
+            if (unit.mode == TransportMode.ROAD) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!showDetailXray) {
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = Color(0xFFF3F6FA),
+                            border = BorderStroke(1.2.dp, Color(0xFF0F172A)),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(14.dp)
+                                        .height(20.dp)
+                                        .background(if (unit.isGovRegistered) Color(0xFF1D4ED8) else Color(0xFFD97706)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(if (unit.isGovRegistered) "EU" else "TR", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                                Text(
+                                    text = unit.displayPlate,
+                                    color = Color(0xFF0F172A),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+
+                    Surface(
+                        onClick = { showDetailXray = !showDetailXray },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (showDetailXray) MaritimeCyan.copy(alpha = 0.25f) else Color(0xCC060C18),
+                        border = BorderStroke(1.dp, if (showDetailXray) MaritimeCyan else HairlineBorder),
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Visibility,
+                                contentDescription = "Toggle X-Ray CAD",
+                                tint = if (showDetailXray) MaritimeCyan else InkWhite,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = if (showDetailXray) "3D STUDIO" else "X-RAY CAD",
+                                style = MonoSmall.copy(
+                                    color = if (showDetailXray) MaritimeCyan else InkWhite,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1164,6 +1305,42 @@ private fun GarageUnitDetails(
                     modifier = Modifier.weight(1f),
                 )
             }
+            val driverMedia = remember(unit.driverName, unit.mode) {
+                MediaLibrary.Drivers.resolve(unit.driverName, unit.mode)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF091222))
+                    .border(1.dp, HairlineBorder, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MeridianAsyncImage(
+                    modelRes = driverMedia.portraitRes,
+                    contentDescription = driverMedia.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, driverMedia.uniformAccent, CircleShape),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${driverMedia.displayName} • [${driverMedia.nationalityCode}]",
+                        fontFamily = SpaceGroteskFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = InkWhite,
+                    )
+                    Text(
+                        text = "${driverMedia.roleTitle} • ${driverMedia.licenseTier}",
+                        style = MonoSmall.copy(color = driverMedia.uniformAccent, fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
             if (unit.status == UnitStatus.IDLE) {
                 GameSteelButton(
                     text = "Rest Crew (${unit.driverName})",
@@ -1175,13 +1352,14 @@ private fun GarageUnitDetails(
             }
         }
 
-        // Payload Configuration & Sell Footer (mirrors Playrion bottom-right panel)
-        GameSectionStrip("Payload & Configuration", accent = Color(0xFFB388FF), trailing = unit.cargoConfig.uppercase())
+        // Payload Configuration, Mechanical Spec & Sell Footer
+        val unitEq = unit.resolvedEquipment
+        GameSectionStrip("Mechanical Spec & Registry", accent = unitEq.accent, trailing = unitEq.shortLabel)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val activeLoad = unit.assignment?.payloadTons ?: 0.0
             LedgerDetailRow(
@@ -1189,15 +1367,27 @@ private fun GarageUnitDetails(
                 "${String.format(Locale.US, "%.1f", activeLoad)} / ${String.format(Locale.US, "%.1f", unit.payloadTons)} t",
                 InkWhite,
             )
-            LedgerDetailRow("Bay setup", unit.cargoConfig, Color(0xFFB388FF))
+            LedgerDetailRow("Trailer / Rig class", unitEq.displayName, unitEq.accent)
+            if (unit.mode == TransportMode.ROAD) {
+                LedgerDetailRow("Engine", "${unit.engine.displayName} (${unit.engine.torqueNm} Nm)", HighwayAmber)
+                LedgerDetailRow("Chassis & Axles", "${unit.chassis.displayName} (GCW ${unit.chassis.gcwLimitTons.toInt()}t)", MaritimeCyan)
+                LedgerDetailRow("Cabin & Fuel Tank", "${unit.cabin.shortLabel} • ${unit.tank.shortLabel} (${unit.maxRangeKm} km)", InkSecondary)
+                LedgerDetailRow("Tires", unit.tire.displayName, unit.tire.rimAccent)
+                LedgerDetailRow(
+                    "Plate & Gov Status",
+                    "${unit.displayPlate} • ${if (unit.isGovRegistered) "REGISTERED" else "TEMP (GOV PENDING)"}",
+                    if (unit.isGovRegistered) SignalEmerald else HighwayAmber,
+                )
+            }
             LedgerDetailRow("Resale value", "$${formatCompact(unit.resaleValue)}", HighwayAmber)
 
+            Spacer(Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 GameSteelButton(
-                    text = "Configure",
+                    text = "Workshop",
                     icon = Icons.Rounded.Palette,
                     accent = Color(0xFFB388FF),
                     onClick = onConfigure,
@@ -1321,141 +1511,699 @@ private fun GarageMaintenanceBook(
 private fun GarageLiveryStudio(
     divisionFleet: List<FleetUnit>,
     initialUnitId: String?,
+    currentCash: Double,
     accent: Color,
     onBack: () -> Unit,
-    onSelectLivery: (String, Int) -> Unit,
-    onSelectConfig: (String, String) -> Unit,
+    onUpdateMechanics: (String, TruckBuildConfig) -> Unit,
 ) {
     var activeUnitId by remember { mutableStateOf(initialUnitId ?: divisionFleet.firstOrNull()?.id) }
     val unit = divisionFleet.firstOrNull { it.id == activeUnitId } ?: divisionFleet.firstOrNull()
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF0A1629))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = InkWhite)
-            }
-            Text("LIVERY & BAY STUDIO", fontFamily = SpaceGroteskFont, fontWeight = FontWeight.Bold, fontSize = 14.sp, letterSpacing = 1.sp, color = InkWhite)
-            Spacer(Modifier.size(48.dp))
-        }
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFFB388FF)))
-
-        if (unit == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Buy a vehicle to customize livery.", color = InkMuted)
-            }
-            return
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            // Vehicle Selector Chips
+    if (unit == null) {
+        Column(modifier = Modifier.fillMaxSize().background(ObsidianCanvas)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .background(Color(0xFF0A1629))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                divisionFleet.forEach { u ->
-                    val sel = u.id == unit.id
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (sel) accent else Color(0xFF13223A))
-                            .clickable { activeUnitId = u.id }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            u.callsign,
-                            style = MonoSmall.copy(color = if (sel) InkDark else InkWhite, fontWeight = FontWeight.Bold),
-                        )
-                    }
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = InkWhite)
                 }
+                Text(
+                    "RIG & MECHANICS BAY",
+                    fontFamily = SpaceGroteskFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    letterSpacing = 1.sp,
+                    color = InkWhite,
+                )
+                Spacer(Modifier.width(40.dp))
             }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Buy a vehicle to customize parts, livery, and plates.", color = InkMuted)
+            }
+        }
+        return
+    }
 
-            // Preview Stage with livery tint stripe
-            val liveryColor = LIVERY_PRESETS.getOrElse(unit.liveryIndex) { LIVERY_PRESETS.first() }.second
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.9f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(2.dp, liveryColor, RoundedCornerShape(16.dp)),
-            ) {
+    val tpl = WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }
+    val isMoving = unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED
+    var draftConfig by remember(unit.id, unit.resolvedEquipment, unit.chassis, unit.engine, unit.cabin, unit.tank, unit.tire, unit.liveryIndex, unit.plateNumber) {
+        mutableStateOf(
+            TruckBuildConfig(
+                equipmentType = unit.resolvedEquipment,
+                chassis = unit.chassis,
+                engine = unit.engine,
+                cabin = unit.cabin,
+                tank = unit.tank,
+                tire = unit.tire,
+                liveryIndex = unit.liveryIndex,
+                plateNumber = unit.displayPlate,
+            ),
+        )
+    }
+    var activeWorkshopTab by remember(unit.mode) { mutableStateOf(WorkshopTab.TRAILER) }
+    var showXrayStage by remember(unit.mode) { mutableStateOf(unit.mode == TransportMode.ROAD) }
+    var showPlateDialog by remember { mutableStateOf(false) }
+    var showConfirmUpgrade by remember { mutableStateOf(false) }
+
+    val previewSpecs = remember(tpl, draftConfig, unit.id) {
+        if (tpl != null) VehiclePhysics.compute(tpl, draftConfig)
+        else com.example.game.ComputedVehicleSpecs(
+            totalPurchasePrice = unit.effectivePurchasePrice,
+            payloadTons = unit.payloadTons,
+            cruiseSpeedKmh = unit.cruiseSpeedKmh,
+            fuelBurnPerKm = unit.fuelBurnPerKm,
+            maxRangeKm = unit.maxRangeKm,
+            upkeepPerHour = unit.upkeepPerHour,
+            wearFactor = unit.wearFactor,
+            fatigueFactor = unit.fatigueFactor,
+            gripSafetyFactor = unit.gripSafetyFactor,
+            horsepower = unit.engine.hp,
+            torqueNm = unit.engine.torqueNm,
+            gcwTons = unit.chassis.gcwLimitTons,
+        )
+    }
+
+    val normalizedDraftPlate = VehiclePhysics.normalizePlate(draftConfig.plateNumber).ifBlank { unit.displayPlate }
+    val swapCost = VehiclePhysics.workshopSwapCost(
+        unit = unit,
+        next = draftConfig.copy(plateNumber = normalizedDraftPlate),
+    )
+    val hasChanges = draftConfig.equipmentType != unit.resolvedEquipment ||
+        draftConfig.liveryIndex != unit.liveryIndex ||
+        (unit.mode == TransportMode.ROAD && (
+            draftConfig.chassis != unit.chassis ||
+                draftConfig.engine != unit.engine ||
+                draftConfig.cabin != unit.cabin ||
+                draftConfig.tank != unit.tank ||
+                draftConfig.tire != unit.tire ||
+                normalizedDraftPlate != unit.displayPlate
+            ))
+    val onlyPaintChange = hasChanges && swapCost <= 0.0
+    val availableTabs = if (unit.mode == TransportMode.ROAD) {
+        WorkshopTab.entries
+    } else {
+        listOf(WorkshopTab.TRAILER, WorkshopTab.PAINT_PLATE)
+    }
+    val availableRigs = remember(unit.mode) { EquipmentType.forMode(unit.mode) }
+    val liveryColor = VEHICLE_LIVERY_PRESETS.getOrElse(draftConfig.liveryIndex) { VEHICLE_LIVERY_PRESETS.first() }.second
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianCanvas),
+    ) {
+        // === 1. FULL-BLEED WORKSHOP STAGE (3D STUDIO <-> X-RAY CAD) ===
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(0.43f),
+        ) {
+            if (unit.mode == TransportMode.ROAD && showXrayStage) {
+                TruckBlueprintStage(
+                    config = draftConfig,
+                    specs = previewSpecs,
+                    manufacturerId = tpl?.manufacturerId ?: "volvo",
+                    platePreview = normalizedDraftPlate,
+                    isGovRegistered = unit.isGovRegistered,
+                    onPlateClick = if (!isMoving) ({ showPlateDialog = true }) else null,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 82.dp, bottom = 32.dp),
+                )
+            } else {
                 MeridianAsyncImage(
-                    modelRes = unit.mode.imageRes,
+                    modelRes = studioRenderFor(tpl?.manufacturerId, unit.mode),
                     contentDescription = unit.modelName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .background(Brush.horizontalGradient(listOf(liveryColor.copy(alpha = 0.88f), Color.Transparent)))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Text("${unit.callsign}  •  ${LIVERY_PRESETS.getOrElse(unit.liveryIndex) { LIVERY_PRESETS.first() }.first}", style = MonoMedium.copy(color = InkDark, fontWeight = FontWeight.Bold, fontSize = 12.sp))
-                }
             }
 
-            GameSectionStrip("Paint Livery", accent = liveryColor)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LIVERY_PRESETS.forEachIndexed { idx, (name, color) ->
-                    val selected = unit.liveryIndex == idx
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) color.copy(alpha = 0.2f) else Color(0xFF0E1A2F))
-                            .border(if (selected) 1.5.dp else 1.dp, if (selected) color else HairlineBorder, RoundedCornerShape(12.dp))
-                            .clickable { onSelectLivery(unit.id, idx) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(Modifier.size(22.dp).clip(CircleShape).background(color).border(1.dp, Color.White, CircleShape))
-                            Text(name, fontFamily = SpaceGroteskFont, fontWeight = FontWeight.Bold, color = InkWhite, fontSize = 13.sp)
-                        }
-                        if (selected) Text("APPLIED", style = MonoSmall.copy(color = color, fontWeight = FontWeight.Bold))
-                    }
-                }
-            }
+            // Dramatic Workshop Vignette
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0xCC040914),
+                            0.32f to Color(0x18040914),
+                            0.74f to Color(0x88040914),
+                            1.0f to ObsidianCanvas,
+                        ),
+                    ),
+            )
 
-            GameSectionStrip("Cargo Bay Configuration", accent = Color(0xFFB388FF))
-            Row(
+            // Top Floating HUD + Vehicle Switcher Pills
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                CARGO_CONFIGS.forEach { cfg ->
-                    val sel = unit.cargoConfig == cfg
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (sel) Color(0xFFB388FF) else Color(0xFF0E1A2F))
-                            .border(1.dp, if (sel) Color.White else HairlineBorder, RoundedCornerShape(10.dp))
-                            .clickable { onSelectConfig(unit.id, cfg) }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBack) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xCC060C18))
+                                    .border(1.dp, HairlineBorder, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = InkWhite, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Column {
+                            Text(
+                                text = "TUNING & MECHANICS BAY",
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                letterSpacing = 1.sp,
+                                color = InkWhite,
+                            )
+                            Text(
+                                text = "${unit.callsign} • ${unit.modelName}",
+                                style = MonoSmall.copy(color = liveryColor, fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(end = 6.dp),
                     ) {
-                        Text(cfg, style = MonoSmall.copy(color = if (sel) InkDark else InkWhite, fontWeight = FontWeight.Bold))
+                        if (unit.mode == TransportMode.ROAD) {
+                            Surface(
+                                onClick = { showXrayStage = !showXrayStage },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (showXrayStage) MaritimeCyan.copy(alpha = 0.25f) else Color(0xCC060C18),
+                                border = BorderStroke(1.dp, if (showXrayStage) MaritimeCyan else HairlineBorder),
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Visibility,
+                                        contentDescription = "Toggle X-Ray CAD",
+                                        tint = if (showXrayStage) MaritimeCyan else InkWhite,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = if (showXrayStage) "3D STUDIO" else "X-RAY CAD",
+                                        style = MonoSmall.copy(
+                                            color = if (showXrayStage) MaritimeCyan else InkWhite,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = "$${formatCompact(currentCash)}",
+                            style = MonoMedium.copy(color = SignalEmerald, fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xCC060A12))
+                                .border(1.dp, SignalEmerald.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                        )
                     }
                 }
+
+                // Owned Vehicle Switcher Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    divisionFleet.forEach { u ->
+                        val sel = u.id == unit.id
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { activeUnitId = u.id },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${u.callsign} • ${u.resolvedEquipment.shortLabel}",
+                                style = MonoSmall.copy(
+                                    color = if (sel) InkDark else InkWhite,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.5.sp,
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (sel) accent else Color(0xBB08101E))
+                                    .border(1.dp, if (sel) Color.White.copy(alpha = 0.65f) else HairlineBorder, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bottom Stage Identity & Clickable Plate Stamp Overlay
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (isMoving) {
+                        Text(
+                            text = "EN ROUTE — PAINT ONLY (PARTS LOCKED)",
+                            style = MonoSmall.copy(
+                                color = CriticalCoral,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(CriticalCoral.copy(alpha = 0.18f))
+                                .border(1.dp, CriticalCoral.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                    Text(
+                        text = if (unit.mode == TransportMode.ROAD) {
+                            "${draftConfig.engine.hp} HP • ${draftConfig.chassis.shortLabel} • ${draftConfig.equipmentType.shortLabel}"
+                        } else {
+                            "${unit.modelName} • ${draftConfig.equipmentType.shortLabel}"
+                        },
+                        style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
+                    )
+                }
+
+                if (unit.mode == TransportMode.ROAD && !showXrayStage) {
+                    Surface(
+                        onClick = { if (!isMoving) showPlateDialog = true },
+                        shape = RoundedCornerShape(5.dp),
+                        color = Color(0xFFF3F6FA),
+                        border = BorderStroke(1.5.dp, Color(0xFF0F172A)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("workshop_plate_badge"),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .width(16.dp)
+                                    .height(22.dp)
+                                    .background(if (unit.isGovRegistered) Color(0xFF1D4ED8) else Color(0xFFD97706)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(if (unit.isGovRegistered) "EU" else "TR", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Text(
+                                text = normalizedDraftPlate,
+                                color = Color(0xFF0F172A),
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // === 2. LIVE TELEMETRY DIFF CONSOLE (Cockpit HUD Strip) ===
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF070E1A))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            WorkshopTelemetryDelta(
+                label = "PAYLOAD",
+                value = "${previewSpecs.payloadTons.toInt()}t",
+                delta = previewSpecs.payloadTons - unit.payloadTons,
+                accent = SignalEmerald,
+            )
+            WorkshopTelemetryDelta(
+                label = "CRUISE",
+                value = "${previewSpecs.cruiseSpeedKmh.roundToInt()} km/h",
+                delta = previewSpecs.cruiseSpeedKmh - unit.cruiseSpeedKmh,
+                accent = MaritimeCyan,
+            )
+            WorkshopTelemetryDelta(
+                label = "RANGE",
+                value = "${previewSpecs.maxRangeKm} km",
+                delta = (previewSpecs.maxRangeKm - unit.maxRangeKm).toDouble(),
+                accent = HighwayAmber,
+            )
+            WorkshopTelemetryDelta(
+                label = "WEAR / GRIP",
+                value = "${(previewSpecs.wearFactor * 100).roundToInt()}% / ${(previewSpecs.gripSafetyFactor * 100).roundToInt()}%",
+                delta = 0.0,
+                accent = Color(0xFFB388FF),
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(HairlineBorder))
+
+        // === 3. COMPONENT CATEGORY TABS ===
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF070F1B))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            availableTabs.forEach { tab ->
+                val active = activeWorkshopTab == tab
+                Surface(
+                    onClick = { activeWorkshopTab = tab },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (active) Color(0xFFB388FF).copy(alpha = 0.22f) else ElevatedCard,
+                    border = BorderStroke(1.dp, if (active) Color(0xFFB388FF) else HairlineBorder),
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                ) {
+                    Text(
+                        tab.label,
+                        color = if (active) Color(0xFFB388FF) else InkSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+
+        // === 4. HORIZONTAL TUNING BAY CAROUSEL (GamePartTiles) ===
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(0.28f)
+                .background(ObsidianCanvas),
+        ) {
+            when (activeWorkshopTab) {
+                WorkshopTab.TRAILER -> {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(availableRigs, key = { it.name }) { eq ->
+                            val isCurrent = unit.resolvedEquipment == eq
+                            val spec = RealTrailerCatalog.specFor(eq)
+                            GamePartTile(
+                                badge = spec?.oemName?.uppercase(Locale.US) ?: eq.shortLabel,
+                                title = eq.displayName,
+                                metric = "${spec?.axleSpec ?: eq.shortLabel} • ${"%.2f".format(eq.rateBonus)}× rate",
+                                sub = eq.tagline,
+                                priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(eq.upfitCost)}",
+                                accent = eq.accent,
+                                selected = draftConfig.equipmentType == eq,
+                                onClick = { if (!isMoving) draftConfig = draftConfig.copy(equipmentType = eq) },
+                            )
+                        }
+                    }
+                }
+
+                WorkshopTab.ENGINE -> {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(EngineOption.entries, key = { it.name }) { eng ->
+                            val isCurrent = eng == unit.engine
+                            val fee = if (isCurrent) 0.0 else (eng.cost - unit.engine.cost).coerceAtLeast(0.0) + 1_800.0
+                            val spdSign = if (eng.speedBonusKmh >= 0) "+" else ""
+                            GamePartTile(
+                                badge = "${eng.hp} HP • ${eng.shortLabel}",
+                                title = eng.displayName,
+                                metric = "${eng.torqueNm} Nm • $spdSign${eng.speedBonusKmh.toInt()} km/h",
+                                sub = "Burn ${(eng.fuelFactor * 100).roundToInt()}% • ${eng.engineeringNote}",
+                                priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
+                                accent = HighwayAmber,
+                                selected = draftConfig.engine == eng,
+                                onClick = { if (!isMoving) draftConfig = draftConfig.copy(engine = eng) },
+                            )
+                        }
+                    }
+                }
+
+                WorkshopTab.CHASSIS -> {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(ChassisConfig.entries, key = { it.name }) { ch ->
+                            val isCurrent = ch == unit.chassis
+                            val fee = if (isCurrent) 0.0 else (ch.cost - unit.chassis.cost).coerceAtLeast(0.0) + 2_200.0
+                            GamePartTile(
+                                badge = ch.shortLabel,
+                                title = ch.displayName,
+                                metric = "GCW ${ch.gcwLimitTons.toInt()}t • +${ch.payloadBonusTons.toInt()}t",
+                                sub = "Wear ${(ch.wearFactor * 100).roundToInt()}% • Grip ${ch.tractionRating}",
+                                priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
+                                accent = ch.accent,
+                                selected = draftConfig.chassis == ch,
+                                onClick = { if (!isMoving) draftConfig = draftConfig.copy(chassis = ch) },
+                            )
+                        }
+                    }
+                }
+
+                WorkshopTab.CAB_TANKS -> {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(CabinOption.entries, key = { "cab_${it.name}" }) { cab ->
+                            val isCurrent = cab == unit.cabin
+                            val fee = if (isCurrent) 0.0 else (cab.cost - unit.cabin.cost).coerceAtLeast(0.0) + 1_400.0
+                            GamePartTile(
+                                badge = "CAB • ${cab.sleeperBunks} BUNK",
+                                title = cab.displayName,
+                                metric = "Fatigue ${(cab.fatigueFactor * 100).roundToInt()}% • Aero ${(cab.aeroFuelFactor * 100).roundToInt()}%",
+                                sub = cab.engineeringNote,
+                                priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
+                                accent = SignalEmerald,
+                                selected = draftConfig.cabin == cab,
+                                onClick = { if (!isMoving) draftConfig = draftConfig.copy(cabin = cab) },
+                            )
+                        }
+                        items(TankOption.entries, key = { "tnk_${it.name}" }) { tnk ->
+                            val isCurrent = tnk == unit.tank
+                            val fee = if (isCurrent) 0.0 else (tnk.cost - unit.tank.cost).coerceAtLeast(0.0) + 650.0
+                            GamePartTile(
+                                badge = "FUEL TANK",
+                                title = tnk.displayName,
+                                metric = "${tnk.liters} Liters Diesel Reserve",
+                                sub = tnk.engineeringNote,
+                                priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
+                                accent = HighwayAmber,
+                                selected = draftConfig.tank == tnk,
+                                onClick = { if (!isMoving) draftConfig = draftConfig.copy(tank = tnk) },
+                            )
+                        }
+                    }
+                }
+
+                WorkshopTab.TIRES -> {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(TireOption.entries, key = { it.name }) { tir ->
+                            val isCurrent = tir == unit.tire
+                            val fee = if (isCurrent) 0.0 else (tir.cost - unit.tire.cost).coerceAtLeast(0.0) + 900.0
+                            GamePartTile(
+                                badge = "TIRE • ${tir.shortLabel}",
+                                title = tir.displayName,
+                                metric = "Safety ${(tir.gripSafetyFactor * 100).roundToInt()}% • Burn ${(tir.rollingFuelFactor * 100).roundToInt()}%",
+                                sub = tir.engineeringNote,
+                                priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
+                                accent = tir.rimAccent,
+                                selected = draftConfig.tire == tir,
+                                onClick = { if (!isMoving) draftConfig = draftConfig.copy(tire = tir) },
+                            )
+                        }
+                    }
+                }
+
+                WorkshopTab.PAINT_PLATE -> {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(VEHICLE_LIVERY_PRESETS.indices.toList(), key = { "liv_$it" }) { idx ->
+                            val (name, color) = VEHICLE_LIVERY_PRESETS[idx]
+                            GamePartTile(
+                                badge = "PAINT LIVERY",
+                                title = name,
+                                metric = "Cab Stripe & Trailer Finish",
+                                sub = if (unit.liveryIndex == idx) "Current Coat" else "Tap to Preview",
+                                priceTag = "FREE",
+                                accent = color,
+                                selected = draftConfig.liveryIndex == idx,
+                                onClick = { draftConfig = draftConfig.copy(liveryIndex = idx) },
+                            )
+                        }
+                        if (unit.mode == TransportMode.ROAD) {
+                            item(key = "workshop_plate_tile") {
+                                GamePartTile(
+                                    badge = if (unit.isGovRegistered) "GOV REGISTERED" else "TRANSIT PLATE",
+                                    title = normalizedDraftPlate,
+                                    metric = if (isMoving) "Parked Required to Re-Stamp" else "Tap to Stamp New Plate",
+                                    sub = "Permits unlock at Gov Center",
+                                    priceTag = if (normalizedDraftPlate == unit.displayPlate) "CURRENT" else "$450",
+                                    accent = HighwayAmber,
+                                    selected = true,
+                                    testTag = "workshop_plate_input",
+                                    onClick = { if (!isMoving) showPlateDialog = true },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // === 5. BOTTOM DOCKED INSTALL / PAINT ACTION BAR ===
+        HorizontalDivider(color = Color(0xFFB388FF).copy(alpha = 0.35f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF060C18))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    if (!hasChanges) "NO PENDING CHANGES"
+                    else if (onlyPaintChange) "FREE COSMETIC REPAINT"
+                    else "WORKSHOP REFIT FEE",
+                    style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    if (!hasChanges) "${unit.callsign} • Ready"
+                    else "$${formatCompact(swapCost)} • ${previewSpecs.payloadTons.toInt()}t • ${previewSpecs.cruiseSpeedKmh.roundToInt()} km/h",
+                    style = MonoMedium.copy(
+                        color = if (!hasChanges) InkSecondary else if (currentCash >= swapCost) SignalEmerald else CriticalCoral,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                    ),
+                )
+            }
+            GameActionButton(
+                text = if (onlyPaintChange) "SAVE PAINT" else "INSTALL PARTS",
+                sublabel = if (swapCost > 0.0) "$${formatCompact(swapCost)}" else "FREE",
+                icon = Icons.Rounded.Build,
+                accent = Color(0xFFB388FF),
+                enabled = hasChanges && currentCash >= swapCost && (!isMoving || onlyPaintChange),
+                onClick = {
+                    if (onlyPaintChange) {
+                        onUpdateMechanics(unit.id, draftConfig.copy(plateNumber = normalizedDraftPlate))
+                    } else {
+                        showConfirmUpgrade = true
+                    }
+                },
+                testTagName = "workshop_apply_button",
+                modifier = Modifier.width(156.dp),
+            )
+        }
+    }
+
+    if (showPlateDialog) {
+        PlateStampDialog(
+            initialPlate = normalizedDraftPlate,
+            autoPlate = unit.displayPlate,
+            feeNote = "Re-stamping incurs $450 tag fee",
+            onApply = { stamped ->
+                draftConfig = draftConfig.copy(plateNumber = stamped)
+                showPlateDialog = false
+            },
+            onDismiss = { showPlateDialog = false },
+        )
+    }
+
+    if (showConfirmUpgrade) {
+        ConfirmSpendDialog(
+            title = "Confirm Workshop Refit",
+            subtitle = "${unit.callsign} • ${unit.modelName}",
+            confirmLabel = "Install & Pay",
+            accent = Color(0xFFB388FF),
+            icon = Icons.Rounded.Tune,
+            cashDelta = -swapCost,
+            currentCash = currentCash,
+            details = buildList {
+                add(SpendDetailLine("Trailer", draftConfig.equipmentType.displayName, draftConfig.equipmentType.accent))
+                if (unit.mode == TransportMode.ROAD) {
+                    add(SpendDetailLine("Engine", "${draftConfig.engine.displayName} (${draftConfig.engine.hp} HP)", HighwayAmber))
+                    add(SpendDetailLine("Chassis", "${draftConfig.chassis.displayName} (${draftConfig.chassis.gcwLimitTons.toInt()}t)", MaritimeCyan))
+                    add(SpendDetailLine("Cabin & Tank", "${draftConfig.cabin.shortLabel} • ${draftConfig.tank.shortLabel}", InkWhite))
+                    add(SpendDetailLine("Tires & Plate", "${draftConfig.tire.shortLabel} • $normalizedDraftPlate", SignalEmerald))
+                    add(
+                        SpendDetailLine(
+                            "New Spec",
+                            "${previewSpecs.payloadTons.toInt()}t • ${previewSpecs.cruiseSpeedKmh.roundToInt()} km/h • ${previewSpecs.maxRangeKm} km",
+                            SignalEmerald,
+                        ),
+                    )
+                }
+            },
+            onConfirm = {
+                showConfirmUpgrade = false
+                onUpdateMechanics(unit.id, draftConfig.copy(plateNumber = normalizedDraftPlate))
+            },
+            onDismiss = { showConfirmUpgrade = false },
+            confirmTestTag = "confirm_workshop_refit_yes",
+        )
+    }
+}
+
+@Composable
+private fun WorkshopTelemetryDelta(
+    label: String,
+    value: String,
+    delta: Double,
+    accent: Color,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(label, style = MonoSmall.copy(color = InkMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(value, style = MonoMedium.copy(color = accent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold))
+            if (kotlin.math.abs(delta) >= 0.5) {
+                val up = delta > 0
+                Text(
+                    text = "${if (up) "+" else ""}${delta.roundToInt()}",
+                    style = MonoSmall.copy(
+                        color = if (up) SignalEmerald else CriticalCoral,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                )
             }
         }
     }

@@ -89,11 +89,10 @@ fun ConfirmSpendDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Box(
+        AnimatedModalCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
-            contentAlignment = Alignment.Center,
         ) {
             Column(
                 modifier = Modifier

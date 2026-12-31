@@ -28,20 +28,33 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,16 +69,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.audio.AmbientScene
+import com.example.audio.GameSfx
+import com.example.audio.MeridianAudioManager
+import com.example.audio.MusicTrack
 import com.example.game.MeridianUiState
 import com.example.game.TransportMode
 import com.example.game.UnitStatus
 import com.example.game.formatCompact
+import com.example.media.MediaLibrary
 import com.example.ui.components.GameActionButton
 import com.example.ui.components.GameSectionStrip
 import com.example.ui.components.MeridianAsyncImage
 import com.example.ui.components.RadialArcGauge
 import com.example.ui.components.gameCockpitBackground
 import com.example.ui.theme.CriticalCoral
+import com.example.ui.theme.ElevatedCard
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HighwayAmber
 import com.example.ui.theme.InkDark
@@ -78,6 +97,7 @@ import com.example.ui.theme.MonoMedium
 import com.example.ui.theme.MonoSmall
 import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.SignalEmerald
+import com.example.ui.theme.SlateSurface
 import com.example.ui.theme.SpaceGroteskFont
 import com.example.ui.theme.StrongBorder
 
@@ -86,6 +106,10 @@ fun CompanyProfileScreen(
     uiState: MeridianUiState,
     onSelectDivision: (TransportMode) -> Unit,
     onToggleSound: () -> Unit,
+    onToggleMusic: () -> Unit = {},
+    onToggleAmbient: () -> Unit = {},
+    onToggleSfx: () -> Unit = {},
+    onSelectMusicTrack: (MusicTrack) -> Unit = {},
     onReplayGuide: () -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -446,71 +470,294 @@ fun CompanyProfileScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            // AUDIO & GPS SETTINGS
+            // AUDIO & MEDIA STUDIO
+            var auditioningScene by remember { mutableStateOf<AmbientScene?>(null) }
+            DisposableEffect(Unit) {
+                onDispose {
+                    if (auditioningScene != null) {
+                        MeridianAudioManager.stopAmbient()
+                    }
+                }
+            }
+
             GameSectionStrip(
-                title = "Cockpit Audio",
+                title = "Audio & Sound Studio",
                 accent = MaritimeCyan,
+                trailing = if (uiState.soundEnabled) "LIVE MIXER" else "MUTED",
             )
 
+            // Channel Switcher Pills (Master, 4-Track Music, Ambient, Action/Reaction SFX)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .clickable(onClick = onToggleSound)
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .testTag("profile_sound_toggle"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
+                AudioChannelChip(
+                    label = "MASTER",
+                    enabled = uiState.soundEnabled,
+                    accent = SignalEmerald,
+                    onClick = onToggleSound,
+                    testTagName = "profile_sound_toggle",
+                    modifier = Modifier.weight(1f),
+                )
+                AudioChannelChip(
+                    label = "MUSIC",
+                    enabled = uiState.soundEnabled && uiState.musicEnabled,
+                    accent = HighwayAmber,
+                    onClick = onToggleMusic,
+                    testTagName = "profile_music_toggle",
+                    modifier = Modifier.weight(1f),
+                )
+                AudioChannelChip(
+                    label = "AMBIENT",
+                    enabled = uiState.soundEnabled && uiState.ambientEnabled,
+                    accent = MaritimeCyan,
+                    onClick = onToggleAmbient,
+                    testTagName = "profile_ambient_toggle",
+                    modifier = Modifier.weight(1f),
+                )
+                AudioChannelChip(
+                    label = "FX",
+                    enabled = uiState.soundEnabled && uiState.sfxEnabled,
+                    accent = Color(0xFFB388FF),
+                    onClick = onToggleSfx,
+                    testTagName = "profile_sfx_toggle",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            // 4 Seamless Loopable Music Tracks
+            Text(
+                text = "LOOPABLE SOUNDTRACKS (${MusicTrack.entries.size} TRACKS)",
+                style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                items(MusicTrack.entries, key = { it.name }) { track ->
+                    val active = uiState.selectedMusicTrack == track && uiState.soundEnabled && uiState.musicEnabled
+                    Surface(
+                        onClick = { onSelectMusicTrack(track) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (active) track.accent.copy(alpha = 0.18f) else SlateSurface,
+                        border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) track.accent else HairlineBorder),
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (uiState.soundEnabled) MaritimeCyan.copy(alpha = 0.18f) else Color(0xFF141D2D))
-                            .border(1.dp, if (uiState.soundEnabled) MaritimeCyan else HairlineBorder, RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center,
+                            .width(166.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("music_track_${track.name.lowercase()}"),
                     ) {
-                        Icon(
-                            imageVector = if (uiState.soundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                            contentDescription = "Toggle engine audio",
-                            tint = if (uiState.soundEnabled) MaritimeCyan else InkMuted,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "LIVE ENGINE & GPS AUDIO",
-                            fontFamily = SpaceGroteskFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = InkWhite,
-                            letterSpacing = 0.7.sp,
-                        )
-                        Text(
-                            text = "Synthesized diesel, marine & jet turbine sound",
-                            style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary, fontSize = 11.sp),
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (active) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = if (active) track.accent else InkSecondary,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = if (active) "LOOPING" else "${track.bpm.toInt()} BPM",
+                                    style = MonoSmall.copy(
+                                        color = if (active) track.accent else InkMuted,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                )
+                            }
+                            Text(
+                                text = track.title,
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = InkWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = track.subtitle,
+                                color = InkSecondary,
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
+            }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (uiState.soundEnabled) SignalEmerald.copy(alpha = 0.22f) else Color(0xFF141D2D))
-                        .border(1.dp, if (uiState.soundEnabled) SignalEmerald else HairlineBorder, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = if (uiState.soundEnabled) "ON" else "OFF",
-                        style = MonoSmall.copy(
-                            color = if (uiState.soundEnabled) SignalEmerald else InkMuted,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                        ),
+            // 5 Vehicle & Environment Ambient Soundboard
+            Text(
+                text = "CABIN, ENGINE & WORLD SOUNDSCAPES (TAP TO PREVIEW)",
+                style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+            )
+            LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                items(AmbientScene.entries, key = { it.name }) { scene ->
+                    val playing = auditioningScene == scene && uiState.soundEnabled && uiState.ambientEnabled
+                    Surface(
+                        onClick = {
+                            if (playing) {
+                                auditioningScene = null
+                                MeridianAudioManager.stopAmbient()
+                            } else {
+                                auditioningScene = scene
+                                MeridianAudioManager.startAmbientScene(scene, isMoving = true)
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (playing) scene.accent.copy(alpha = 0.20f) else ElevatedCard,
+                        border = BorderStroke(if (playing) 1.5.dp else 1.dp, if (playing) scene.accent else HairlineBorder),
+                        modifier = Modifier
+                            .width(156.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("ambient_scene_${scene.name.lowercase()}"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (playing) "PLAYING" else "LISTEN",
+                                    style = MonoSmall.copy(
+                                        color = if (playing) scene.accent else InkMuted,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                )
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = scene.label,
+                                    tint = if (playing) scene.accent else InkWhite,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Text(
+                                text = scene.label,
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = InkWhite,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = scene.detail,
+                                color = InkSecondary,
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Action & Reaction Sound Effects Preview Strip
+            Text(
+                text = "ACTION & REACTION EFFECTS (${GameSfx.entries.size} SOUNDPOOL FX)",
+                style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+            )
+            LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(GameSfx.entries, key = { it.name }) { sfx ->
+                    val fxColor = if (sfx.isReaction) HighwayAmber else MaritimeCyan
+                    Surface(
+                        onClick = { MeridianAudioManager.playSfx(sfx) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = SlateSurface,
+                        border = BorderStroke(1.dp, fxColor.copy(alpha = 0.45f)),
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        ) {
+                            Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = fxColor, modifier = Modifier.size(13.dp))
+                            Text(
+                                text = sfx.label,
+                                style = MonoSmall.copy(color = InkWhite, fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // MODULAR MEDIA LIBRARY VAULT
+            val mediaSummary = remember { MediaLibrary.inventorySummary() }
+            GameSectionStrip(
+                title = "Media Asset Library",
+                accent = HighwayAmber,
+                trailing = "${mediaSummary.totalCount} ASSETS",
+            )
+            LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "media_trucks") {
+                    MediaModuleTile(
+                        title = "Trucks & Fleet",
+                        countLabel = "${mediaSummary.trucksCount} STUDIOS",
+                        subtitle = "Volvo, Actros, Scania, MAN",
+                        imageRes = R.drawable.truck_volvo_fh16_studio_1798678369868,
+                        accent = HighwayAmber,
+                    )
+                }
+                item(key = "media_trailers") {
+                    MediaModuleTile(
+                        title = "Semi-Trailers",
+                        countLabel = "${mediaSummary.trailersCount} RIGS",
+                        subtitle = "Reefer, Lowboy, Tanker, Double",
+                        imageRes = R.drawable.img_trailers_logistics_bay_1798679022697,
+                        accent = MaritimeCyan,
+                    )
+                }
+                item(key = "media_parts") {
+                    MediaModuleTile(
+                        title = "Powertrain & Parts",
+                        countLabel = "${mediaSummary.partsCount} MODULES",
+                        subtitle = "Engines, Axles, Cabs, Tanks, Tires",
+                        imageRes = R.drawable.img_parts_powertrain_studio_1798679022006,
+                        accent = Color(0xFFB388FF),
+                    )
+                }
+                item(key = "media_drivers") {
+                    MediaModuleTile(
+                        title = "Drivers & Crew",
+                        countLabel = "${mediaSummary.driversCount} PROFILES",
+                        subtitle = "Licensed Euro/Sea/Air Crews",
+                        imageRes = R.drawable.img_driver_crew_portrait_1798679020914,
+                        accent = SignalEmerald,
+                    )
+                }
+                item(key = "media_world") {
+                    MediaModuleTile(
+                        title = "Terminals & World",
+                        countLabel = "${mediaSummary.worldScenesCount} SCENES",
+                        subtitle = "Ports, Hubs & Motorway Corridors",
+                        imageRes = R.drawable.img_terminal_hub_1798665311660,
+                        accent = Color(0xFF90CAF9),
                     )
                 }
             }
@@ -714,3 +961,123 @@ private fun InlineEmpireStat(
         )
     }
 }
+
+@Composable
+private fun AudioChannelChip(
+    label: String,
+    enabled: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    testTagName: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (enabled) accent.copy(alpha = 0.18f) else SlateSurface,
+        border = BorderStroke(1.2.dp, if (enabled) accent else HairlineBorder),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .testTag(testTagName),
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MonoSmall.copy(
+                    color = if (enabled) InkWhite else InkMuted,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                ),
+                maxLines = 1,
+            )
+            Text(
+                text = if (enabled) "ON" else "OFF",
+                style = MonoSmall.copy(
+                    color = if (enabled) accent else InkMuted,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaModuleTile(
+    title: String,
+    countLabel: String,
+    subtitle: String,
+    imageRes: Int,
+    accent: Color,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = SlateSurface,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        modifier = Modifier.width(170.dp),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(82.dp),
+            ) {
+                MeridianAsyncImage(
+                    modelRes = imageRes,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                1.0f to ObsidianCanvas.copy(alpha = 0.85f),
+                            ),
+                        ),
+                )
+                Text(
+                    text = countLabel,
+                    style = MonoSmall.copy(
+                        color = InkDark,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(accent)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    fontFamily = SpaceGroteskFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = InkWhite,
+                    maxLines = 1,
+                )
+                Text(
+                    text = subtitle,
+                    color = InkSecondary,
+                    fontSize = 9.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+

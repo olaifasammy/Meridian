@@ -16,33 +16,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.AltRoute
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Grass
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -54,18 +45,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.game.CargoType
 import com.example.game.ContractOffer
-import com.example.game.FleetUnit
+import com.example.game.EquipmentType
 import com.example.game.MeridianUiState
 import com.example.game.MeridianViewModel
 import com.example.game.TransportMode
@@ -80,7 +68,6 @@ import com.example.ui.components.RouteTrackGraphic
 import com.example.ui.components.SpendDetailLine
 import com.example.ui.components.gameCockpitBackground
 import com.example.ui.theme.CriticalCoral
-import com.example.ui.theme.DeepOcean
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HighwayAmber
 import com.example.ui.theme.InkDark
@@ -91,9 +78,7 @@ import com.example.ui.theme.MaritimeCyan
 import com.example.ui.theme.MonoLarge
 import com.example.ui.theme.MonoMedium
 import com.example.ui.theme.MonoSmall
-import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.SignalEmerald
-import com.example.ui.theme.SlateSurface
 import com.example.ui.theme.SpaceGroteskFont
 import com.example.ui.theme.StrongBorder
 import java.util.Locale
@@ -101,6 +86,7 @@ import kotlin.math.roundToInt
 
 private enum class DispatchFilter(val label: String) {
     ALL("ALL"),
+    MY_RIGS("MY RIGS"),
     CORRIDOR("MY ROUTES"),
     READY("READY NOW"),
     URGENT("URGENT"),
@@ -156,6 +142,7 @@ fun ContractsScreen(
     }
 
     var activeFilter by remember(activeDiv) { mutableStateOf(DispatchFilter.ALL) }
+    var equipmentFilter by remember(activeDiv) { mutableStateOf<EquipmentType?>(null) }
     var sortBy by remember(activeDiv) { mutableStateOf(DispatchSort.NET_PROFIT) }
     var hubFilter by remember(activeDiv) { mutableStateOf("ALL") }
     var showRefreshConfirm by remember { mutableStateOf(false) }
@@ -163,6 +150,7 @@ fun ContractsScreen(
     val divFleet = uiState.divisionFleet
     val readyUnits = divFleet.filter { it.status == UnitStatus.IDLE }
     val enRouteCount = divFleet.count { it.status == UnitStatus.EN_ROUTE || it.status == UnitStatus.DELAYED }
+    val divEquipmentTypes = remember(activeDiv) { EquipmentType.forMode(activeDiv) }
     val openedKeys = remember(uiState.openedRoutes, activeDiv) {
         uiState.openedRoutes
             .filter { it.mode == activeDiv }
@@ -182,20 +170,25 @@ fun ContractsScreen(
         }
     }
 
-    val displayed = remember(uiState.divisionContracts, activeFilter, sortBy, hubFilter, readyUnits, openedKeys, uiState.dieselPrice) {
+    val displayed = remember(uiState.divisionContracts, activeFilter, equipmentFilter, sortBy, hubFilter, readyUnits, divFleet, openedKeys, uiState.dieselPrice) {
         uiState.divisionContracts
             .filter { c ->
                 val isCorridor = "${c.originCode}_${c.destCode}" in openedKeys
-                val hasUnitAtOrigin = readyUnits.any { it.currentHubCode == c.originCode }
+                val hasCompatibleRigInFleet = divFleet.any { it.resolvedEquipment.canHaul(c.equipmentType) }
+                val hasReadyCompatibleAtOrigin = readyUnits.any {
+                    it.currentHubCode == c.originCode && it.resolvedEquipment.canHaul(c.equipmentType)
+                }
                 val hubOk = hubFilter == "ALL" || c.originCode == hubFilter
+                val eqOk = equipmentFilter == null || c.equipmentType == equipmentFilter
                 val filterOk = when (activeFilter) {
                     DispatchFilter.ALL -> true
+                    DispatchFilter.MY_RIGS -> hasCompatibleRigInFleet
                     DispatchFilter.CORRIDOR -> isCorridor
-                    DispatchFilter.READY -> hasUnitAtOrigin
+                    DispatchFilter.READY -> hasReadyCompatibleAtOrigin
                     DispatchFilter.URGENT -> c.expiresInHours < 26.0
                     DispatchFilter.HIGH_PAY -> estimatedNet(c) >= if (activeDiv == TransportMode.SEA) 38_000.0 else 11_000.0
                 }
-                hubOk && filterOk
+                hubOk && eqOk && filterOk
             }
             .let { list ->
                 when (sortBy) {
@@ -231,9 +224,9 @@ fun ContractsScreen(
                 )
                 Text(
                     text = if (activeDiv == TransportMode.ROAD) {
-                        "Live road contracts • Tap load to assign rig"
+                        "Reefer, Lowboy, Flatbed, Double, Curtain & Intermodal loads"
                     } else {
-                        "Active port charters • Tap load to assign vessel"
+                        "ISO Containers, Reefer Slots & Heavy Ro-Ro port charters"
                     },
                     style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary, fontSize = 11.sp),
                 )
@@ -275,13 +268,13 @@ fun ContractsScreen(
             BoardKpi("ROUTES", "${openedKeys.size / 2}", HighwayAmber)
         }
 
-        // Filter Chips + Hub & Sort Controls
+        // Operational Filter Chips
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color(0xFF070D19))
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -294,7 +287,7 @@ fun ContractsScreen(
                         .background(if (sel) activeDiv.accent.copy(alpha = 0.22f) else Color(0xFF0F1B30))
                         .border(1.dp, if (sel) activeDiv.accent else HairlineBorder, RoundedCornerShape(8.dp))
                         .clickable { activeFilter = f }
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                         .testTag("dispatch_filter_${f.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -304,6 +297,57 @@ fun ContractsScreen(
                             color = if (sel) activeDiv.accent else InkWhite,
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.5.sp,
+                        ),
+                    )
+                }
+            }
+        }
+
+        // Equipment / Trailer Rig Filter Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF060B15))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val allEqSel = equipmentFilter == null
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (allEqSel) Color(0xFF1F3456) else Color(0xFF0C1526))
+                    .border(1.dp, if (allEqSel) StrongBorder else HairlineBorder, RoundedCornerShape(7.dp))
+                    .clickable { equipmentFilter = null }
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "ALL RIGS",
+                    style = MonoSmall.copy(color = if (allEqSel) InkWhite else InkMuted, fontWeight = FontWeight.Bold, fontSize = 8.5.sp),
+                )
+            }
+            divEquipmentTypes.forEach { eq ->
+                val sel = equipmentFilter == eq
+                val hasRig = divFleet.any { it.resolvedEquipment.canHaul(eq) }
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (sel) eq.accent.copy(alpha = 0.24f) else Color(0xFF0C1526))
+                        .border(1.dp, if (sel) eq.accent else if (hasRig) eq.accent.copy(alpha = 0.35f) else HairlineBorder, RoundedCornerShape(7.dp))
+                        .clickable { equipmentFilter = if (sel) null else eq }
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = eq.shortLabel,
+                        style = MonoSmall.copy(
+                            color = if (sel) eq.accent else if (hasRig) InkWhite else InkMuted,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 8.5.sp,
                         ),
                     )
                 }
@@ -362,7 +406,11 @@ fun ContractsScreen(
         GameSectionStrip(
             title = "${activeDiv.shortLabel} MANIFEST FEED",
             accent = activeDiv.accent,
-            trailing = if (activeFilter == DispatchFilter.ALL && hubFilter == "ALL") "${displayed.size} LIVE" else "FILTERED",
+            trailing = if (activeFilter == DispatchFilter.ALL && hubFilter == "ALL" && equipmentFilter == null) {
+                "${displayed.size} LIVE"
+            } else {
+                "FILTERED"
+            },
         )
         HorizontalDivider(color = activeDiv.accent.copy(alpha = 0.30f))
 
@@ -383,6 +431,7 @@ fun ContractsScreen(
                         accent = activeDiv.accent,
                         onClick = {
                             activeFilter = DispatchFilter.ALL
+                            equipmentFilter = null
                             hubFilter = "ALL"
                         },
                     )
@@ -394,16 +443,19 @@ fun ContractsScreen(
                 contentPadding = PaddingValues(bottom = 18.dp),
             ) {
                 itemsIndexed(displayed, key = { _, c -> c.id }) { idx, contract ->
-                    val atOrigin = readyUnits.count { it.currentHubCode == contract.originCode }
-                    val otherReady = readyUnits.count { it.currentHubCode != contract.originCode }
+                    val compatibleReady = readyUnits.filter { it.resolvedEquipment.canHaul(contract.equipmentType) }
+                    val atOriginCompatible = compatibleReady.count { it.currentHubCode == contract.originCode }
+                    val otherCompatible = compatibleReady.count { it.currentHubCode != contract.originCode }
+                    val fleetHasRig = divFleet.any { it.resolvedEquipment.canHaul(contract.equipmentType) }
                     val isCorridor = "${contract.originCode}_${contract.destCode}" in openedKeys
                     val estNet = estimatedNet(contract)
                     ManifestRow(
                         contract = contract,
                         estNet = estNet,
                         isCorridor = isCorridor,
-                        atOriginReady = atOrigin,
-                        otherReady = otherReady,
+                        atOriginReady = atOriginCompatible,
+                        otherReady = otherCompatible,
+                        fleetHasRig = fleetHasRig,
                         zebra = idx % 2 == 1,
                         onClick = { onSelectContract(contract) },
                     )
@@ -416,7 +468,7 @@ fun ContractsScreen(
     if (showRefreshConfirm) {
         ConfirmSpendDialog(
             title = "Refresh Dispatch Wire",
-            subtitle = "Replace all current ${activeDiv.shortLabel} spot offers with 8 fresh loads",
+            subtitle = "Replace all current ${activeDiv.shortLabel} spot offers with fresh freight loads",
             confirmLabel = "Refresh Board",
             accent = activeDiv.accent,
             icon = Icons.Rounded.Refresh,
@@ -424,7 +476,7 @@ fun ContractsScreen(
             currentCash = uiState.cash,
             details = listOf(
                 SpendDetailLine("Division", activeDiv.label, activeDiv.accent),
-                SpendDetailLine("New Offers", "8 fresh manifests", SignalEmerald),
+                SpendDetailLine("New Offers", "Fresh products & trailer rigs", SignalEmerald),
                 SpendDetailLine("Current Open", "${uiState.divisionContracts.size} offers replaced", InkSecondary),
             ),
             onConfirm = {
@@ -452,18 +504,20 @@ private fun ManifestRow(
     isCorridor: Boolean,
     atOriginReady: Int,
     otherReady: Int,
+    fleetHasRig: Boolean,
     zebra: Boolean,
     onClick: () -> Unit,
 ) {
     val accent = contract.mode.accent
+    val eqAccent = contract.equipmentType.accent
     val actionLabel = if (contract.mode == TransportMode.SEA) "SAIL" else "HAUL"
     val ratePerKm = estNet / contract.distanceKm.coerceAtLeast(1.0)
     val urgent = contract.expiresInHours < 22.0
     val totalReady = atOriginReady + otherReady
     val beaconColor = when {
         atOriginReady > 0 -> SignalEmerald
-        urgent -> CriticalCoral
         totalReady > 0 -> accent
+        urgent -> CriticalCoral
         else -> HairlineBorder
     }
 
@@ -480,34 +534,45 @@ private fun ManifestRow(
         Box(
             modifier = Modifier
                 .width(4.dp)
-                .height(74.dp)
+                .height(86.dp)
                 .background(beaconColor),
         )
         Spacer(Modifier.width(12.dp))
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // Top Line: Cargo icon + type + Corridor badge + Timer
+            // Line 1: Equipment Rig Badge + Handling Tag + Corridor + Expiry
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
                     imageVector = cargoIcon(contract.cargo),
                     contentDescription = contract.cargo.label,
-                    tint = accent,
-                    modifier = Modifier.size(14.dp),
+                    tint = eqAccent,
+                    modifier = Modifier.size(13.dp),
                 )
                 Text(
-                    text = contract.cargo.label.uppercase(Locale.US),
-                    fontFamily = SpaceGroteskFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.5.sp,
-                    letterSpacing = 0.4.sp,
-                    color = accent,
+                    text = contract.equipmentType.shortLabel,
+                    style = MonoSmall.copy(color = InkDark, fontWeight = FontWeight.Bold, fontSize = 8.sp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(eqAccent)
+                        .padding(horizontal = 5.dp, vertical = 1.5.dp),
                 )
+                if (contract.handlingTag.isNotBlank()) {
+                    Text(
+                        text = contract.handlingTag,
+                        style = MonoSmall.copy(color = eqAccent, fontWeight = FontWeight.Bold, fontSize = 8.sp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(eqAccent.copy(alpha = 0.14f))
+                            .border(0.6.dp, eqAccent.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
                 if (isCorridor) {
                     Text(
                         text = "ROUTE",
@@ -539,48 +604,61 @@ private fun ManifestRow(
                 }
             }
 
-            // Route Track Visual
+            // Line 2: Authentic Commodity / Product Name
+            Text(
+                text = contract.productName.ifBlank { contract.cargo.label },
+                fontFamily = SpaceGroteskFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = InkWhite,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+
+            // Line 3: Route Track Visual
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth(0.95f),
             ) {
-                Text(contract.originCode, style = MonoLarge.copy(color = InkWhite, fontSize = 17.sp, fontWeight = FontWeight.Bold))
+                Text(contract.originCode, style = MonoLarge.copy(color = InkWhite, fontSize = 16.sp, fontWeight = FontWeight.Bold))
                 RouteTrackGraphic(accent = accent, modifier = Modifier.weight(1f))
-                Text(contract.destCode, style = MonoLarge.copy(color = InkWhite, fontSize = 17.sp, fontWeight = FontWeight.Bold))
+                Text(contract.destCode, style = MonoLarge.copy(color = InkWhite, fontSize = 16.sp, fontWeight = FontWeight.Bold))
             }
 
-            // Telemetry + Readiness line
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "${formatCompact(contract.distanceKm)} km  •  ${contract.payloadTons.toInt()}t  •  $${String.format(Locale.US, "%.1f", ratePerKm)}/km",
-                    style = MonoSmall.copy(color = InkSecondary, fontSize = 9.2.sp),
-                )
-            }
+            // Line 4: Telemetry + Cargo Class
+            Text(
+                text = "${formatCompact(contract.distanceKm)} km  •  ${contract.payloadTons.toInt()}t  •  $${String.format(Locale.US, "%.1f", ratePerKm)}/km  •  ${contract.cargo.label}",
+                style = MonoSmall.copy(color = InkSecondary, fontSize = 8.8.sp),
+                maxLines = 1,
+            )
+
+            // Line 5: Rig & Fleet Readiness
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when {
                     atOriginReady > 0 -> Text(
-                        text = "$atOriginReady AT ${contract.originCode}",
-                        style = MonoSmall.copy(color = SignalEmerald, fontSize = 8.8.sp, fontWeight = FontWeight.Bold),
+                        text = "$atOriginReady READY AT ${contract.originCode}",
+                        style = MonoSmall.copy(color = SignalEmerald, fontSize = 8.6.sp, fontWeight = FontWeight.Bold),
                     )
                     otherReady > 0 -> Text(
-                        text = "$otherReady IDLE ELSEWHERE",
-                        style = MonoSmall.copy(color = HighwayAmber, fontSize = 8.8.sp, fontWeight = FontWeight.Bold),
+                        text = "$otherReady COMPATIBLE READY",
+                        style = MonoSmall.copy(color = HighwayAmber, fontSize = 8.6.sp, fontWeight = FontWeight.Bold),
+                    )
+                    !fleetHasRig -> Text(
+                        text = "REQUIRES ${contract.equipmentType.shortLabel}",
+                        style = MonoSmall.copy(color = CriticalCoral, fontSize = 8.6.sp, fontWeight = FontWeight.Bold),
                     )
                     else -> Text(
-                        text = "NO IDLE UNIT",
-                        style = MonoSmall.copy(color = InkMuted, fontSize = 8.8.sp),
+                        text = "COMPATIBLE UNITS BUSY",
+                        style = MonoSmall.copy(color = InkMuted, fontSize = 8.6.sp),
                     )
                 }
                 Text(
                     text = "SLA ${String.format(Locale.US, "%.1fh", contract.slaHours)}",
-                    style = MonoSmall.copy(color = InkMuted, fontSize = 8.8.sp),
+                    style = MonoSmall.copy(color = InkMuted, fontSize = 8.6.sp),
                 )
             }
         }
@@ -620,221 +698,4 @@ private fun cargoIcon(cargo: CargoType): ImageVector = when (cargo) {
     CargoType.INDUSTRIAL -> Icons.Rounded.Construction
     CargoType.AGRI_BULK -> Icons.Rounded.Grass
     CargoType.GENERAL -> Icons.Rounded.Inventory2
-}
-
-@Composable
-fun DispatchContractDialog(
-    contract: ContractOffer,
-    uiState: MeridianUiState,
-    onAssign: (FleetUnit) -> Unit,
-    onOpenShop: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val compatible = remember(uiState.divisionFleet, contract.mode, contract.originCode) {
-        uiState.divisionFleet
-            .filter { it.mode == contract.mode }
-            .sortedWith(
-                compareByDescending<FleetUnit> { it.status == UnitStatus.IDLE }
-                    .thenByDescending { it.currentHubCode == contract.originCode }
-                    .thenByDescending { it.conditionPct },
-            )
-    }
-    val originHub = WorldCatalog.hubsByCode[contract.originCode]
-    val destHub = WorldCatalog.hubsByCode[contract.destCode]
-    val originFee = originHub?.handlingFee ?: 400.0
-    val accent = contract.mode.accent
-    var pendingUnit by remember { mutableStateOf<FleetUnit?>(null) }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(ObsidianCanvas.copy(alpha = 0.90f)),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 540.dp)
-                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFF132036), DeepOcean)))
-                    .border(1.dp, accent.copy(alpha = 0.50f), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                    .padding(bottom = 20.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        Text(
-                            text = "ASSIGN DISPATCH",
-                            fontFamily = SpaceGroteskFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            letterSpacing = 1.0.sp,
-                            color = accent,
-                        )
-                        Text(
-                            text = "${originHub?.name ?: contract.originCode} → ${destHub?.name ?: contract.destCode}",
-                            style = MonoSmall.copy(color = InkWhite, fontSize = 10.5.sp),
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = InkWhite)
-                    }
-                }
-
-                // Contract Financial Manifest Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF070E1B))
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    BoardKpi("DIST", "${contract.distanceKm.toInt()} km", InkWhite)
-                    BoardKpi("LOAD", "${contract.payloadTons.toInt()}t", accent)
-                    BoardKpi("SLA", "${String.format(Locale.US, "%.1fh", contract.slaHours)}", HighwayAmber)
-                    BoardKpi("MAX PAY", "$${formatCompact(contract.basePayout + contract.urgentBonus)}", SignalEmerald)
-                    BoardKpi("PENALTY", "-$${formatCompact(contract.penaltyFee)}", CriticalCoral)
-                }
-                HorizontalDivider(color = accent.copy(alpha = 0.30f))
-
-                if (compatible.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(Icons.Rounded.LocalShipping, contentDescription = null, tint = accent, modifier = Modifier.size(38.dp))
-                        Text("NO ${contract.mode.shortLabel} UNIT ASSIGNED", fontFamily = SpaceGroteskFont, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = InkWhite)
-                        Text("Acquire a ${contract.mode.label.lowercase(Locale.US)} from the showroom to run this route.", style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary))
-                        GameActionButton(
-                            text = "Open Showroom",
-                            icon = Icons.Rounded.Storefront,
-                            accent = accent,
-                            onClick = {
-                                onDismiss()
-                                onOpenShop()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        compatible.forEachIndexed { idx, unit ->
-                            val isIdle = unit.status == UnitStatus.IDLE
-                            val fuelCost = WorldCatalog.estimateFuelCost(unit, contract.distanceKm, uiState.dieselPrice, uiState.jetFuelPrice)
-                            val upfront = fuelCost + originFee
-                            val netMargin = contract.basePayout + contract.urgentBonus - upfront
-                            val estHours = (contract.distanceKm / unit.cruiseSpeedKmh.coerceAtLeast(1.0))
-                            val atOrigin = unit.currentHubCode == contract.originCode
-                            val canAfford = uiState.cash >= upfront
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(if (idx % 2 == 1) Color(0xFF0A1426) else SlateSurface)
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = "${unit.callsign} • ${unit.modelName}",
-                                            style = MonoMedium.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 12.5.sp),
-                                        )
-                                        if (atOrigin && isIdle) {
-                                            Text(
-                                                text = "AT HUB",
-                                                style = MonoSmall.copy(color = InkDark, fontSize = 7.5.sp, fontWeight = FontWeight.Bold),
-                                                modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(SignalEmerald).padding(horizontal = 4.dp, vertical = 1.dp),
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = "Cond ${unit.conditionPct.toInt()}% • Fatigue ${unit.driverFatiguePct.toInt()}% • ETA ${String.format(Locale.US, "%.1fh", estHours)}",
-                                        style = MonoSmall.copy(color = InkSecondary, fontSize = 9.2.sp),
-                                    )
-                                    Text(
-                                        text = "Upfront -$${formatCompact(upfront)} (Fuel $${formatCompact(fuelCost)} + Port $${formatCompact(originFee)})",
-                                        style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp),
-                                    )
-                                    Text(
-                                        text = if (isIdle) "EST. NET +$${formatCompact(netMargin)}" else "STATUS: ${unit.status.label}",
-                                        style = MonoSmall.copy(
-                                            color = if (isIdle) SignalEmerald else HighwayAmber,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 10.sp,
-                                        ),
-                                    )
-                                    if (!atOrigin && isIdle) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = HighwayAmber, modifier = Modifier.size(12.dp))
-                                            Text("Currently at ${unit.currentHubCode} — crew will reposition.", style = MonoSmall.copy(color = HighwayAmber, fontSize = 8.5.sp))
-                                        }
-                                    }
-                                }
-                                GameActionButton(
-                                    text = "SEND",
-                                    sublabel = "-$${formatCompact(upfront)}",
-                                    enabled = isIdle && canAfford,
-                                    accent = SignalEmerald,
-                                    compact = true,
-                                    bevelDepth = 3.dp,
-                                    testTagName = "confirm_dispatch_${unit.callsign}",
-                                    onClick = { pendingUnit = unit },
-                                )
-                            }
-                            HorizontalDivider(color = HairlineBorder.copy(alpha = 0.6f))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    pendingUnit?.let { unit ->
-        val fuelCost = WorldCatalog.estimateFuelCost(unit, contract.distanceKm, uiState.dieselPrice, uiState.jetFuelPrice)
-        val upfront = fuelCost + originFee
-        val netMargin = contract.basePayout + contract.urgentBonus - upfront
-        ConfirmSpendDialog(
-            title = "Confirm Dispatch",
-            subtitle = "${unit.callsign} • ${contract.originCode} → ${contract.destCode} (${contract.cargo.label})",
-            confirmLabel = "Dispatch Now",
-            accent = SignalEmerald,
-            icon = Icons.Rounded.AltRoute,
-            cashDelta = -upfront,
-            currentCash = uiState.cash,
-            details = listOf(
-                SpendDetailLine("Fuel Cost", "-$${formatCompact(fuelCost)}", CriticalCoral),
-                SpendDetailLine("Origin Handling Fee", "-$${formatCompact(originFee)}", CriticalCoral),
-                SpendDetailLine("Gross Payout + Bonus", "+$${formatCompact(contract.basePayout + contract.urgentBonus)}", SignalEmerald),
-                SpendDetailLine("Estimated Net Profit", "+$${formatCompact(netMargin)}", SignalEmerald),
-            ),
-            warningText = if (unit.conditionPct < 35.0) "Low vehicle condition (${unit.conditionPct.toInt()}%) — risk of breakdown en route." else null,
-            onConfirm = {
-                pendingUnit = null
-                onAssign(unit)
-            },
-            onDismiss = { pendingUnit = null },
-            confirmTestTag = "confirm_dispatch_pay_yes",
-        )
-    }
 }
