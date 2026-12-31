@@ -42,30 +42,35 @@ fun DrawScope.drawFuelTankOverlay(
     sheenProgress: Float,
     /** Brief lock flare intensity (0..1) triggered when tank snaps into place. */
     lockFlash: Float,
-    /** 0..1 progress of 8×4 forward pusher axle compressing left end of fuel bay. */
-    forwardPusherProgress: Float = 0f,
+    /** 0..1 progress of 3rd mid-axle (6×2 / 6×4 / 8×4). */
+    thirdAxleProgress: Float = 0f,
+    /** 0..1 progress of 4th ballast axle + cab frame stretch (8×4). */
+    fourthAxleProgress: Float = 0f,
     tankOption: TankOption,
     accentColor: Color,
     isDarkStyleFrame: Boolean = false,
 ) {
+    val wheelR = headH * anchors.wheelRadiusRatio
+    val stretchFrac = fourthAxleProgress.coerceIn(0f, 1f)
+    val stretchPx = headW * anchors.ballastStretchRatio * stretchFrac
+
     val baseSlotLeft = headLeftPx + headW * anchors.tankStartX
-    val slotRight = headLeftPx + headW * anchors.tankEndX
+    val slotRight = headLeftPx + headW * anchors.tankEndX + stretchPx
     val slotTop = headTopPx + headH * anchors.tankTopY
     val slotBottom = headTopPx + headH * anchors.tankBottomY
     val baseSlotW = (slotRight - baseSlotLeft).coerceAtLeast(18f)
     val slotH = (slotBottom - slotTop).coerceAtLeast(12f)
 
-    // When 8×4 deploys a forward tridem pusher axle, compact tank bay forward past pusher tire + fender
-    val wheelR = headH * anchors.wheelRadiusRatio
-    val pusherRightEdge = headLeftPx + headW * anchors.forwardPusherAxleX + wheelR * 1.16f
-    val pusherFrac = forwardPusherProgress.coerceIn(0f, 1f)
+    // Clear bay left edge forward of active mid-pusher axles (3rd at forwardPusher, 4th at +ballastStretch)
+    val thirdFrac = thirdAxleProgress.coerceIn(0f, 1f)
+    val pusherRightEdge = headLeftPx + headW * anchors.forwardPusherAxleX + stretchPx + wheelR * 1.16f
     val activeSlotLeft = maxOf(
         baseSlotLeft,
-        baseSlotLeft + (pusherRightEdge - baseSlotLeft) * pusherFrac,
+        baseSlotLeft + (pusherRightEdge - baseSlotLeft) * thirdFrac,
     ).coerceAtMost(slotRight - 14.dp.toPx())
     val activeSlotW = (slotRight - activeSlotLeft).coerceAtLeast(14.dp.toPx())
 
-    // 1. Dark recessed chassis bay backing across full original bay (masks uncovered baked tank)
+    // 1. Dark recessed chassis bay backing across full bay + stretched rail (masks baked tank cleanly)
     drawRoundRect(
         brush = Brush.verticalGradient(
             0.0f to Color(0xFF0A0F17),
@@ -73,7 +78,7 @@ fun DrawScope.drawFuelTankOverlay(
             1.0f to Color(0xFF05080D),
         ),
         topLeft = Offset(baseSlotLeft - 2f, slotTop - 2f),
-        size = Size(baseSlotW + 4f, slotH + 4f),
+        size = Size(baseSlotW + 4f, slotH + 6f),
         cornerRadius = CornerRadius(4f, 4f),
     )
 
@@ -302,8 +307,9 @@ fun DrawScope.drawFuelTankOverlay(
 }
 
 /**
- * Draws animated extra chassis axles, steel tandem/tridem bogie beams, rear chassis frame rail extension
- * with LED tail lamps & mudflap, and pneumatic lock cues when switching 4×2 / 6×2 / 6×4 / 8×4.
+ * Draws animated 3rd (6×2 / 6×4) & 4th (8×4) mid-chassis axles ahead of the rear drive wheel,
+ * seamless stretched steel ladder-frame rails on 8×4, tandem/tridem drive bogie beams,
+ * and pneumatic lock pulses while keeping the rearmost tire 100% clear of any hitched trailer.
  */
 fun DrawScope.drawChassisAxleOverlay(
     anchors: RigChassisAnchors,
@@ -314,9 +320,9 @@ fun DrawScope.drawChassisAxleOverlay(
     floorY: Float,
     suspensionPx: Float,
     idleBobPx: Float,
-    /** 0f = hidden (4×2), 1f = fully deployed onto tarmac (6×2 / 6×4 / 8×4). */
+    /** 0f = hidden (4×2), 1f = deployed 3rd mid-axle ahead of rear drive (6×2 / 6×4 / 8×4). */
     thirdAxleProgress: Float,
-    /** 0f = hidden, 1f = fully deployed 4th forward tridem pusher axle (8×4). */
+    /** 0f = hidden, 1f = stretched frame + deployed 4th tridem axle (8×4). */
     fourthAxleProgress: Float,
     /** Target active chassis config (determines hub style, bogie beam & accent color). */
     chassis: ChassisConfig,
@@ -327,22 +333,26 @@ fun DrawScope.drawChassisAxleOverlay(
 ) {
     val wheelR = headH * anchors.wheelRadiusRatio
     val baseWheelCenterY = headTopPx + headH * anchors.wheelCenterY + idleBobPx * 0.25f + suspensionPx * 0.45f
+    val stretchFrac = fourthAxleProgress.coerceIn(0f, 1f)
+    val stretchPx = headW * anchors.ballastStretchRatio * stretchFrac
+
     val rearWheelX = headLeftPx + headW * anchors.rearWheelX
-    val rearTagX = headLeftPx + headW * anchors.rearTagAxleX
-    val forwardPusherX = headLeftPx + headW * anchors.forwardPusherAxleX
+    val thirdAxleX = headLeftPx + headW * anchors.forwardPusherAxleX
+    val fourthAxleX = thirdAxleX + headW * anchors.ballastStretchRatio
+    val frontSteerX = headLeftPx + headW * anchors.frontWheelX + stretchPx
+
     val railTop = headTopPx + headH * anchors.railTopY + idleBobPx + suspensionPx
     val railBottom = headTopPx + headH * anchors.railBottomY + idleBobPx + suspensionPx
     val railH = (railBottom - railTop).coerceAtLeast(4f)
 
-    // 1. Extended Rear Ladder-Frame Steel Rail + Rear Crossmember Taillight Cap (6×2, 6×4, 8×4)
+    // 1. Heavy-Duty Steel Ladder-Frame Gusset & 8×4 Stretched Rail Extension
     val railIntensity = thirdAxleProgress.coerceIn(0f, 1f)
     if (railIntensity > 0.02f) {
-        val beamStartX = rearTagX - wheelR * 1.18f
-        val beamEndX = if (fourthAxleProgress > 0.05f) {
-            forwardPusherX + wheelR * 0.88f
-        } else {
-            rearWheelX + wheelR * 0.35f
-        }
+        val beamStartX = rearWheelX - wheelR * 0.45f
+        val beamEndX = maxOf(
+            thirdAxleX + wheelR * 0.72f,
+            headLeftPx + headW * anchors.chassisSplitX + stretchPx + wheelR * 0.55f,
+        )
         drawRoundRect(
             brush = Brush.verticalGradient(
                 0.0f to Color(0xFF475569).copy(alpha = 0.88f * railIntensity),
@@ -355,7 +365,7 @@ fun DrawScope.drawChassisAxleOverlay(
             size = Size((beamEndX - beamStartX).coerceAtLeast(10f), railH),
             cornerRadius = CornerRadius(2f, 2f),
         )
-        // Subtle rivet bolt line along extended heavy ballast beam
+        // Subtle rivet bolt line along reinforced ballast beam
         val rivetStep = (wheelR * 0.40f).coerceAtLeast(7f)
         var rx = beamStartX + rivetStep * 0.55f
         while (rx < beamEndX - 5f) {
@@ -366,33 +376,6 @@ fun DrawScope.drawChassisAxleOverlay(
             )
             rx += rivetStep
         }
-        // Rear steel bumper cap + LED brake/indicator taillight housing + rear mudflap
-        val capW = 3.2.dp.toPx()
-        drawRoundRect(
-            color = Color(0xFF0F172A).copy(alpha = 0.96f * railIntensity),
-            topLeft = Offset(beamStartX - 1f, railTop - 1.dp.toPx()),
-            size = Size(capW, railH + 2.5.dp.toPx()),
-            cornerRadius = CornerRadius(1.5f, 1.5f),
-        )
-        drawRect(
-            color = Color(0xFFEF4444).copy(alpha = 0.92f * railIntensity),
-            topLeft = Offset(beamStartX - 1.2f, railTop + railH * 0.14f),
-            size = Size(2.2.dp.toPx(), railH * 0.48f),
-        )
-        drawRect(
-            color = Color(0xFFF59E0B).copy(alpha = 0.90f * railIntensity),
-            topLeft = Offset(beamStartX - 1.2f, railTop + railH * 0.66f),
-            size = Size(2.2.dp.toPx(), railH * 0.24f),
-        )
-        // Hanging rubber mudflap behind rear tag wheel
-        val flapX = rearTagX - wheelR * 1.12f
-        drawRoundRect(
-            color = Color(0xFF090D14).copy(alpha = 0.92f * railIntensity),
-            topLeft = Offset(flapX, railBottom),
-            size = Size(2.4.dp.toPx(), (baseWheelCenterY + wheelR * 0.62f - railBottom).coerceAtLeast(4f)),
-            cornerRadius = CornerRadius(1f, 1f),
-        )
-
         if (lockFlash > 0.04f) {
             drawRect(
                 color = chassis.accent.copy(alpha = lockFlash * 0.78f),
@@ -402,44 +385,39 @@ fun DrawScope.drawChassisAxleOverlay(
         }
     }
 
-    // 2. Added 3rd Axle (Rear Tag-Lift on 6×2, Twin-Drive on 6×4 & 8×4)
+    // 2. Added 3rd Axle ahead of rear drive wheel (6×2 Mid-Lift Pusher, 6×4 & 8×4 Twin-Drive)
     if (thirdAxleProgress > 0.02f) {
-        val dropOffset = (1f - thirdAxleProgress) * (-wheelR * 1.10f)
+        val dropOffset = (1f - thirdAxleProgress) * (-wheelR * 1.12f)
         val alpha = (thirdAxleProgress * 1.35f).coerceIn(0f, 1f)
         val isDriven = chassis.drivenAxles >= 2
-        val isTagLift = chassis == ChassisConfig.CHASSIS_6X2
+        val isLiftable = chassis == ChassisConfig.CHASSIS_6X2
 
-        // Heavy tandem / tridem bogie equalizer beam connecting rear axles
+        // Heavy tandem / tridem bogie equalizer beam connecting rear drive wheel forward to mid axles
         if (isDriven || thirdAxleProgress > 0.65f) {
-            val leftHub = rearTagX
-            val rightHub = if (fourthAxleProgress > 0.5f) {
-                lerpBogie(rearWheelX, forwardPusherX, fourthAxleProgress)
-            } else {
-                rearWheelX
-            }
+            val rightHub = lerpBogie(thirdAxleX, fourthAxleX, fourthAxleProgress)
             drawRect(
                 color = Color(0xFF0F172A).copy(alpha = 0.88f * alpha),
-                topLeft = Offset(leftHub, baseWheelCenterY - wheelR * 0.14f + dropOffset * 0.5f),
-                size = Size((rightHub - leftHub).coerceAtLeast(4f), wheelR * 0.28f),
+                topLeft = Offset(rearWheelX, baseWheelCenterY - wheelR * 0.14f + dropOffset * 0.5f),
+                size = Size((rightHub - rearWheelX).coerceAtLeast(4f), wheelR * 0.28f),
             )
             if (isDriven) {
                 drawLine(
-                    color = chassis.accent.copy(alpha = 0.42f * alpha + lockFlash * 0.52f),
-                    start = Offset(leftHub, baseWheelCenterY + dropOffset * 0.5f),
-                    end = Offset(rearWheelX, baseWheelCenterY + dropOffset * 0.5f),
-                    strokeWidth = 1.8.dp.toPx(),
+                    color = chassis.accent.copy(alpha = 0.44f * alpha + lockFlash * 0.52f),
+                    start = Offset(rearWheelX, baseWheelCenterY + dropOffset * 0.5f),
+                    end = Offset(thirdAxleX, baseWheelCenterY + dropOffset * 0.5f),
+                    strokeWidth = 1.9.dp.toPx(),
                 )
             }
         }
 
         drawHeavyTruckWheel(
-            cx = rearTagX,
+            cx = thirdAxleX,
             cy = baseWheelCenterY + dropOffset,
             radius = wheelR,
             floorY = floorY,
             alpha = alpha,
             isDriven = isDriven,
-            isLiftable = isTagLift,
+            isLiftable = isLiftable,
             accentColor = chassis.accent,
             lockFlash = lockFlash,
             spinAngleDeg = (1f - thirdAxleProgress) * -90f,
@@ -447,14 +425,14 @@ fun DrawScope.drawChassisAxleOverlay(
         )
     }
 
-    // 3. Added 4th Tridem Axle (8×4 Heavy Ballast Pusher ahead of rear drive)
+    // 3. Added 4th Tridem Mid-Steer Pusher Axle inside stretched 8×4 chassis bay
     if (fourthAxleProgress > 0.02f) {
         val dropOffset = (1f - fourthAxleProgress) * (-wheelR * 1.18f)
         val alpha = (fourthAxleProgress * 1.35f).coerceIn(0f, 1f)
         drawHeavyTruckWheel(
-            cx = forwardPusherX,
+            cx = fourthAxleX,
             cy = baseWheelCenterY + dropOffset,
-            radius = wheelR * 0.97f,
+            radius = wheelR * 0.98f,
             floorY = floorY,
             alpha = alpha,
             isDriven = false,
@@ -472,14 +450,14 @@ fun DrawScope.drawChassisAxleOverlay(
         drawCircle(
             color = chassis.accent.copy(alpha = lockFlash * 0.65f),
             radius = ringR,
-            center = Offset(rearTagX, baseWheelCenterY),
+            center = Offset(thirdAxleX, baseWheelCenterY),
             style = Stroke(width = 1.8.dp.toPx()),
         )
         if (fourthAxleProgress > 0.5f) {
             drawCircle(
                 color = chassis.accent.copy(alpha = lockFlash * 0.65f),
-                radius = ringR * 0.97f,
-                center = Offset(forwardPusherX, baseWheelCenterY),
+                radius = ringR * 0.98f,
+                center = Offset(fourthAxleX, baseWheelCenterY),
                 style = Stroke(width = 1.8.dp.toPx()),
             )
         }
@@ -488,10 +466,10 @@ fun DrawScope.drawChassisAxleOverlay(
     // 5. Optional subtle CAD axle centerlines when CAD Overlay is enabled
     if (showCadOverlay) {
         val allAxles = buildList {
-            if (thirdAxleProgress > 0.5f) add(rearTagX)
             add(rearWheelX)
-            if (fourthAxleProgress > 0.5f) add(forwardPusherX)
-            add(headLeftPx + headW * anchors.frontWheelX)
+            if (thirdAxleProgress > 0.5f) add(thirdAxleX)
+            if (fourthAxleProgress > 0.5f) add(fourthAxleX)
+            add(frontSteerX)
         }
         allAxles.forEach { ax ->
             drawLine(

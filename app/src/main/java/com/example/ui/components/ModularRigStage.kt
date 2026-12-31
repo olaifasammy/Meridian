@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Link
@@ -55,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -430,21 +432,26 @@ fun ModularRigStage(
             val floorY = stageH * 0.765f
             val availableRigHeight = (floorY - stageH * 0.18f).coerceAtLeast(48f)
 
+            // Per-tractor fifth-wheel saddle vertical multiplier so every trailer's apron rests flush on saddle
+            val saddleScale = headSprite.fifthWheelHeightFromBottom / 0.323f
+            val stretchFraction = headSprite.chassisAnchors.ballastStretchRatio *
+                fourthAxleProgress.value.coerceIn(0f, 1f)
+            val stretchUnits = headSprite.aspectRatio * stretchFraction
+
             // Reference sizing for HITChED full combination (exact millimeter alignment!)
             val refTrailer = renderedTrailer ?: targetTrailerSprite
             val hitchedHeadHeight = if (refTrailer != null) {
-                // Combined width normalized in "head height" units:
-                // trailerSpanLeftOfFifthWheel + tractorSpanRightOfFifthWheel
-                val trailerHeightRatio = refTrailer.relativeHeightToHead
+                val trailerHeightRatio = refTrailer.relativeHeightToHead * saddleScale
                 val trailerWidthUnits = refTrailer.aspectRatio * trailerHeightRatio
                 val kpFromRightUnits = trailerWidthUnits * refTrailer.kingpinFromRightFraction
                 val trailerLeftOfKpUnits = trailerWidthUnits - kpFromRightUnits
                 val headWidthUnits = headSprite.aspectRatio
-                val headRightOfFwUnits = headWidthUnits * (1f - headSprite.fifthWheelXFraction)
-                val totalUnits = (trailerLeftOfKpUnits + headRightOfFwUnits).coerceAtLeast(headWidthUnits)
+                val headRightOfFwUnits = headWidthUnits * (1f - headSprite.fifthWheelXFraction) + stretchUnits
+                val totalUnits = (trailerLeftOfKpUnits + headRightOfFwUnits).coerceAtLeast(headWidthUnits + stretchUnits)
 
                 val maxByWidth = (stageW * 0.94f) / totalUnits
-                minOf(availableRigHeight * 0.95f, maxByWidth)
+                val maxByHeight = (availableRigHeight * 0.95f) / maxOf(1f, trailerHeightRatio * refTrailer.wheelBottomY)
+                minOf(maxByHeight, maxByWidth)
             } else {
                 availableRigHeight * 0.95f
             }
@@ -452,23 +459,21 @@ fun ModularRigStage(
             // Solo bobtail sizing (majestically fills center stage!)
             val soloHeadHeight = minOf(
                 availableRigHeight * 0.96f,
-                (stageW * 0.58f) / headSprite.aspectRatio,
+                (stageW * 0.58f) / (headSprite.aspectRatio + stretchUnits),
             )
 
             val headH = lerpF(soloHeadHeight, hitchedHeadHeight, hitchedViewWeight)
             val headW = headH * headSprite.aspectRatio
+            val stretchPx = headW * stretchFraction
 
-            // Compute tractor horizontal position (centered solo vs front-right anchored hitched)
-            val rearOverhangShiftPx = if (headSprite.chassisAnchors.rearTagAxleX < 0.02f) {
-                (0.02f - headSprite.chassisAnchors.rearTagAxleX) * headW * 0.65f * thirdAxleProgress.value
-            } else 0f
-            val soloHeadLeft = (stageW - headW) * 0.5f + rearOverhangShiftPx
+            // Compute tractor horizontal position (centered solo vs fifth-wheel anchored hitched)
+            val soloHeadLeft = (stageW - (headW + stretchPx)) * 0.5f
             val hitchedHeadLeft = if (refTrailer != null) {
-                val th = headH * refTrailer.relativeHeightToHead
+                val th = headH * refTrailer.relativeHeightToHead * saddleScale
                 val tw = th * refTrailer.aspectRatio
                 val kpFromRight = tw * refTrailer.kingpinFromRightFraction
                 val trailerLeftOfKp = tw - kpFromRight
-                val headRightOfFw = headW * (1f - headSprite.fifthWheelXFraction)
+                val headRightOfFw = headW * (1f - headSprite.fifthWheelXFraction) + stretchPx
                 val totalRigW = trailerLeftOfKp + headRightOfFw
                 val rigStart = (stageW - totalRigW) * 0.5f
                 val fifthWheelX = rigStart + trailerLeftOfKp
@@ -484,9 +489,17 @@ fun ModularRigStage(
             val fifthWheelCanvasX = headLeftPx + headW * headSprite.fifthWheelXFraction
             val fifthWheelCanvasY = floorY - headH * headSprite.fifthWheelHeightFromBottom
 
-            // Trailer pixel geometry linked directly to tractor's fifth-wheel anchor
+            val splitFrac = headSprite.chassisAnchors.chassisSplitX
+            val leftSplitShape = remember(splitFrac) {
+                GenericShape { sz, _ -> addRect(Rect(0f, 0f, sz.width * splitFrac, sz.height)) }
+            }
+            val rightSplitShape = remember(splitFrac) {
+                GenericShape { sz, _ -> addRect(Rect(sz.width * splitFrac, 0f, sz.width, sz.height)) }
+            }
+
+            // Trailer pixel geometry linked directly to tractor's fifth-wheel anchor & floor tire contact
             val activeTr = renderedTrailer
-            val trH = if (activeTr != null) headH * activeTr.relativeHeightToHead else 0f
+            val trH = if (activeTr != null) headH * activeTr.relativeHeightToHead * saddleScale else 0f
             val trW = if (activeTr != null) trH * activeTr.aspectRatio else 0f
             val trBaseLeftPx = if (activeTr != null) {
                 val kpFromRightPx = trW * activeTr.kingpinFromRightFraction
@@ -494,20 +507,20 @@ fun ModularRigStage(
             } else 0f
             val trSlideOffsetPx = trailerSlideFraction.value * (stageW * 0.92f)
             val trLeftPx = trBaseLeftPx - trSlideOffsetPx
-            val trTopPx = floorY - trH
+            val trTopPx = if (activeTr != null) floorY - trH * activeTr.wheelBottomY else floorY
 
             // 2A. Grounded Contact Shadow + Headlight Cone + Fifth-Wheel Lock Spark (Behind/Floor Layer)
             Canvas(modifier = Modifier.fillMaxSize()) {
-                // Soft elliptical contact shadow under tractor (expands smoothly under added rear tag axle)
-                val rearTagShadowPad = (0.14f * headW * thirdAxleProgress.value)
+                // Soft elliptical contact shadow under tractor (stretches smoothly in 8×4)
+                val fullHeadW = headW + stretchPx
                 drawOval(
                     brush = Brush.radialGradient(
                         colors = listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent),
-                        center = Offset(headLeftPx + headW * 0.50f - rearTagShadowPad * 0.45f, floorY + 2f),
-                        radius = headW * 0.58f + rearTagShadowPad * 0.55f,
+                        center = Offset(headLeftPx + fullHeadW * 0.50f, floorY + 2f),
+                        radius = fullHeadW * 0.58f,
                     ),
-                    topLeft = Offset(headLeftPx - headW * 0.08f - rearTagShadowPad, floorY - 7.dp.toPx()),
-                    size = Size(headW * 1.16f + rearTagShadowPad, 16.dp.toPx()),
+                    topLeft = Offset(headLeftPx - headW * 0.08f, floorY - 7.dp.toPx()),
+                    size = Size(fullHeadW + headW * 0.16f, 16.dp.toPx()),
                 )
 
                 // Soft elliptical contact shadow under trailer (moves live with trailer!)
@@ -525,7 +538,7 @@ fun ModularRigStage(
                 }
 
                 // Subtle volumetric LED headlight beam projecting forward from real headlamp position
-                val lampX = headLeftPx + headW * headSprite.headlightX
+                val lampX = headLeftPx + headW * headSprite.headlightX + stretchPx
                 val lampY = headTopPx + headH * headSprite.headlightY + idleBobPx + suspensionPx
                 val beamAlpha = 0.14f + 0.18f * headlightBoost.value
                 val beamPath = Path().apply {
@@ -553,26 +566,60 @@ fun ModularRigStage(
             }
 
             // 2B. Mirrored Showroom Floor Reflections (faded inverted sprites beneath floorY)
-            Image(
-                painter = painterResource(headSprite.drawableRes),
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            x = headLeftPx.roundToInt(),
-                            y = (floorY - 2f).roundToInt(),
-                        )
-                    }
-                    .width(with(density) { headW.toDp() })
-                    .height(with(density) { (headH * 0.65f).toDp() })
-                    .graphicsLayer {
-                        scaleY = -1f
-                        transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        alpha = 0.14f
-                    },
-            )
+            if (stretchPx <= 0.5f) {
+                Image(
+                    painter = painterResource(headSprite.drawableRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = headLeftPx.roundToInt(),
+                                y = (floorY - 2f).roundToInt(),
+                            )
+                        }
+                        .width(with(density) { headW.toDp() })
+                        .height(with(density) { (headH * 0.65f).toDp() })
+                        .graphicsLayer {
+                            scaleY = -1f
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            alpha = 0.14f
+                        },
+                )
+            } else {
+                Image(
+                    painter = painterResource(headSprite.drawableRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .offset { IntOffset(headLeftPx.roundToInt(), (floorY - 2f).roundToInt()) }
+                        .width(with(density) { headW.toDp() })
+                        .height(with(density) { (headH * 0.65f).toDp() })
+                        .clip(leftSplitShape)
+                        .graphicsLayer {
+                            scaleY = -1f
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            alpha = 0.14f
+                        },
+                )
+                Image(
+                    painter = painterResource(headSprite.drawableRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .offset { IntOffset((headLeftPx + stretchPx).roundToInt(), (floorY - 2f).roundToInt()) }
+                        .width(with(density) { headW.toDp() })
+                        .height(with(density) { (headH * 0.65f).toDp() })
+                        .clip(rightSplitShape)
+                        .graphicsLayer {
+                            scaleY = -1f
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            alpha = 0.14f
+                        },
+                )
+            }
             if (activeTr != null) {
+                val trBottomPadReflectPx = (1f - activeTr.wheelBottomY) * trH * 0.65f
                 Image(
                     painter = painterResource(activeTr.drawableRes),
                     contentDescription = null,
@@ -581,7 +628,7 @@ fun ModularRigStage(
                         .offset {
                             IntOffset(
                                 x = trLeftPx.roundToInt(),
-                                y = (floorY - 2f).roundToInt(),
+                                y = (floorY - 2f - trBottomPadReflectPx).roundToInt(),
                             )
                         }
                         .width(with(density) { trW.toDp() })
@@ -608,21 +655,45 @@ fun ModularRigStage(
                     ),
             )
 
-            // 2C. TRACTOR HEAD (Layer 1 — rear frame & fifth-wheel sit under trailer nose)
-            Image(
-                painter = painterResource(headSprite.drawableRes),
-                contentDescription = headSprite.displayName,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            x = headLeftPx.roundToInt(),
-                            y = (headTopPx + idleBobPx + suspensionPx).roundToInt(),
-                        )
-                    }
-                    .width(with(density) { headW.toDp() })
-                    .height(with(density) { headH.toDp() }),
-            )
+            // 2C. TRACTOR HEAD (Layer 1 — rear frame & fifth-wheel anchored; front cab telescopes on 8×4)
+            if (stretchPx <= 0.5f) {
+                Image(
+                    painter = painterResource(headSprite.drawableRes),
+                    contentDescription = headSprite.displayName,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = headLeftPx.roundToInt(),
+                                y = (headTopPx + idleBobPx + suspensionPx).roundToInt(),
+                            )
+                        }
+                        .width(with(density) { headW.toDp() })
+                        .height(with(density) { headH.toDp() }),
+                )
+            } else {
+                val headY = (headTopPx + idleBobPx + suspensionPx).roundToInt()
+                Image(
+                    painter = painterResource(headSprite.drawableRes),
+                    contentDescription = headSprite.displayName,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .offset { IntOffset(headLeftPx.roundToInt(), headY) }
+                        .width(with(density) { headW.toDp() })
+                        .height(with(density) { headH.toDp() })
+                        .clip(leftSplitShape),
+                )
+                Image(
+                    painter = painterResource(headSprite.drawableRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .offset { IntOffset((headLeftPx + stretchPx).roundToInt(), headY) }
+                        .width(with(density) { headW.toDp() })
+                        .height(with(density) { headH.toDp() })
+                        .clip(rightSplitShape),
+                )
+            }
 
             // 2C-bis. Dynamic Hardware Overlays (Fuel Tank Module + Extra Chassis Axles & Mudguards)
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -635,7 +706,8 @@ fun ModularRigStage(
                     animatedLengthRatio = tankLengthAnim.value,
                     sheenProgress = tankSheenProgress.value,
                     lockFlash = tankLockFlash.value,
-                    forwardPusherProgress = fourthAxleProgress.value,
+                    thirdAxleProgress = thirdAxleProgress.value,
+                    fourthAxleProgress = fourthAxleProgress.value,
                     tankOption = config.tank,
                     accentColor = animLivery,
                     isDarkStyleFrame = headSprite.manufacturerId == "man",
@@ -676,8 +748,51 @@ fun ModularRigStage(
                 )
             }
 
-            // 2E. Fifth-Wheel Coupling Flash + Optional CAD Engineering Overlay (Layer 3 — Top!)
+            // 2E. Fifth-Wheel Coupling Air Lines + Lock Flash + Optional CAD Overlay (Layer 3 — Top!)
             Canvas(modifier = Modifier.fillMaxSize()) {
+                // Coiled pneumatic suzie hoses & ABS power line linking tractor cab back to trailer bulkhead
+                if (activeTr != null && trailerSlideFraction.value < 0.25f) {
+                    val hoseAlpha = (1f - (trailerSlideFraction.value / 0.25f)).coerceIn(0f, 1f)
+                    val cabOutletX = headLeftPx + headW * headSprite.cabBackXFraction + stretchPx
+                    val cabOutletY = headTopPx + headH * 0.54f + idleBobPx + suspensionPx
+                    val trInletX = trLeftPx + trW * 0.994f
+                    val trInletY = trTopPx + trH * (activeTr.apronBottomY - 0.11f) + suspensionPx * 0.45f
+                    if (trInletX < cabOutletX - 2.dp.toPx()) {
+                        val midX = (cabOutletX + trInletX) * 0.5f
+                        val sagY = maxOf(cabOutletY, trInletY) + headH * 0.085f
+                        listOf(
+                            Triple(Color(0xFFDC2626), -2.5.dp.toPx(), 1.8.dp.toPx()), // Red emergency air line
+                            Triple(Color(0xFFF59E0B), 0f, 1.8.dp.toPx()),              // Yellow service air line
+                            Triple(Color(0xFF1E293B), 2.5.dp.toPx(), 2.1.dp.toPx()),   // Black ABS / EBS cable
+                        ).forEach { (hoseColor, dy, strokeW) ->
+                            val hosePath = Path().apply {
+                                moveTo(cabOutletX, cabOutletY + dy * 0.5f)
+                                quadraticTo(
+                                    midX,
+                                    sagY + dy,
+                                    trInletX,
+                                    trInletY + dy * 0.5f,
+                                )
+                            }
+                            drawPath(
+                                path = hosePath,
+                                color = hoseColor.copy(alpha = 0.88f * hoseAlpha),
+                                style = Stroke(width = strokeW),
+                            )
+                        }
+                        // Crisp fifth-wheel saddle contact shadow right under kingpin plate
+                        drawOval(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.55f * hoseAlpha), Color.Transparent),
+                                center = Offset(fifthWheelCanvasX, fifthWheelCanvasY + 1f),
+                                radius = 16.dp.toPx(),
+                            ),
+                            topLeft = Offset(fifthWheelCanvasX - 16.dp.toPx(), fifthWheelCanvasY - 3.dp.toPx()),
+                            size = Size(32.dp.toPx(), 8.dp.toPx()),
+                        )
+                    }
+                }
+
                 if (lockFlareAlpha.value > 0.01f) {
                     val a = lockFlareAlpha.value
                     drawCircle(
@@ -709,7 +824,7 @@ fun ModularRigStage(
                     val aeroDash = PathEffect.dashPathEffect(floatArrayOf(20f, 16f), phase = -windPhase)
                     val topY = (if (activeTr != null) minOf(headTopPx, trTopPx) else headTopPx) - 6.dp.toPx()
                     val leftEdge = if (activeTr != null) trBaseLeftPx else headLeftPx
-                    val rightEdge = headLeftPx + headW
+                    val rightEdge = headLeftPx + headW + stretchPx
 
                     // Aerodynamic wind-tunnel streamlines curving over real cab nose
                     listOf(-8.dp.toPx(), 4.dp.toPx()).forEachIndexed { idx, yOff ->

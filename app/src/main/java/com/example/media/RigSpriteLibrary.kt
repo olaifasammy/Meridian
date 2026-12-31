@@ -35,10 +35,12 @@ data class RigChassisAnchors(
     val tankEndX: Float,
     val tankTopY: Float,
     val tankBottomY: Float,
-    /** Horizontal center for the added 3rd axle immediately behind the rear drive tire (6×2 / 6×4 / 8×4). */
-    val rearTagAxleX: Float,
-    /** Horizontal center for the added 4th tridem axle ahead of the rear drive tire (8×4). */
+    /** Horizontal center for the added 3rd axle ahead of the rear drive tire (6×2 / 6×4 / 8×4). */
     val forwardPusherAxleX: Float,
+    /** Clean open chassis rail split X (0..1) where cab & front axle telescope forward on 8×4. */
+    val chassisSplitX: Float,
+    /** Normalized frame stretch added ahead of chassisSplitX in 8×4 (1 axle bay). */
+    val ballastStretchRatio: Float,
 )
 
 data class RigHeadSprite(
@@ -49,8 +51,10 @@ data class RigHeadSprite(
     val aspectRatio: Float,
     /** Horizontal position of the fifth-wheel kingpin latch center from LEFT edge (0..1). */
     val fifthWheelXFraction: Float,
-    /** Vertical position of the fifth-wheel top plate measured from BOTTOM edge (0..1). */
+    /** Vertical position of the fifth-wheel saddle top plate measured from BOTTOM edge (0..1). */
     val fifthWheelHeightFromBottom: Float,
+    /** Horizontal position of the rear cab wall / air deflector from LEFT edge (0..1). */
+    val cabBackXFraction: Float,
     /** Headlight beam emitter coordinate from top-left (0..1). */
     val headlightX: Float,
     val headlightY: Float,
@@ -63,7 +67,8 @@ data class RigHeadSprite(
 /**
  * Verified millimeter-aligned side-profile semi-trailer sprite descriptor.
  * All trailers have rear doors on the LEFT and kingpin / gooseneck nose on the RIGHT.
- * Bottom edge (y = 1.0f) corresponds directly to the tire-to-road contact patch.
+ * [wheelBottomY] anchors the trailer tires flush onto floorY, while [apronBottomY] and
+ * [relativeHeightToHead] dock the gooseneck skid plate flush onto the tractor's fifth wheel.
  */
 data class RigTrailerSprite(
     val equipmentType: EquipmentType,
@@ -73,7 +78,11 @@ data class RigTrailerSprite(
     val aspectRatio: Float,
     /** Overlap fraction measured from the trailer's RIGHT edge back to the kingpin latch center. */
     val kingpinFromRightFraction: Float,
-    /** Trailer height relative to the tractor head's height (matches real 4.0m EU height & tire scale). */
+    /** Normalized Y of the bottom of the trailer's rubber tires (0..1 from top). */
+    val wheelBottomY: Float,
+    /** Normalized Y of the front gooseneck / kingpin skid plate underside (0..1 from top). */
+    val apronBottomY: Float,
+    /** Trailer height relative to the tractor head's height (calibrated for 0.323 fifth-wheel saddle). */
     val relativeHeightToHead: Float,
     /** Real-world combined length in meters (used by the CAD telemetry ruler overlay). */
     val combinedLengthMeters: Float,
@@ -94,7 +103,8 @@ object RigSpriteLibrary {
             drawableRes = R.drawable.rig_head_volvo,
             aspectRatio = 821f / 548f,
             fifthWheelXFraction = 0.255f,
-            fifthWheelHeightFromBottom = 0.315f,
+            fifthWheelHeightFromBottom = 0.318f,
+            cabBackXFraction = 0.530f,
             headlightX = 0.985f,
             headlightY = 0.855f,
             brandAccent = HighwayAmber,
@@ -108,9 +118,10 @@ object RigSpriteLibrary {
                 tankStartX = 0.344f,
                 tankEndX = 0.610f,
                 tankTopY = 0.746f,
-                tankBottomY = 0.916f,
-                rearTagAxleX = -0.038f,
+                tankBottomY = 0.918f,
                 forwardPusherAxleX = 0.334f,
+                chassisSplitX = 0.435f,
+                ballastStretchRatio = 0.180f,
             ),
         ),
         "mercedes" to RigHeadSprite(
@@ -118,8 +129,9 @@ object RigSpriteLibrary {
             displayName = "Mercedes-Benz Actros L",
             drawableRes = R.drawable.rig_head_mercedes,
             aspectRatio = 900f / 551f,
-            fifthWheelXFraction = 0.265f,
-            fifthWheelHeightFromBottom = 0.320f,
+            fifthWheelXFraction = 0.270f,
+            fifthWheelHeightFromBottom = 0.323f,
+            cabBackXFraction = 0.585f,
             headlightX = 0.985f,
             headlightY = 0.805f,
             brandAccent = MaritimeCyan,
@@ -133,9 +145,10 @@ object RigSpriteLibrary {
                 tankStartX = 0.328f,
                 tankEndX = 0.506f,
                 tankTopY = 0.744f,
-                tankBottomY = 0.916f,
-                rearTagAxleX = -0.011f,
+                tankBottomY = 0.918f,
                 forwardPusherAxleX = 0.331f,
+                chassisSplitX = 0.425f,
+                ballastStretchRatio = 0.168f,
             ),
         ),
         "scania" to RigHeadSprite(
@@ -144,7 +157,8 @@ object RigSpriteLibrary {
             drawableRes = R.drawable.rig_head_scania,
             aspectRatio = 900f / 504f,
             fifthWheelXFraction = 0.335f,
-            fifthWheelHeightFromBottom = 0.318f,
+            fifthWheelHeightFromBottom = 0.333f,
+            cabBackXFraction = 0.594f,
             headlightX = 0.975f,
             headlightY = 0.785f,
             brandAccent = Color(0xFFFF7043),
@@ -158,9 +172,10 @@ object RigSpriteLibrary {
                 tankStartX = 0.372f,
                 tankEndX = 0.552f,
                 tankTopY = 0.738f,
-                tankBottomY = 0.914f,
-                rearTagAxleX = 0.089f,
+                tankBottomY = 0.916f,
                 forwardPusherAxleX = 0.405f,
+                chassisSplitX = 0.488f,
+                ballastStretchRatio = 0.156f,
             ),
         ),
         "man" to RigHeadSprite(
@@ -168,8 +183,9 @@ object RigSpriteLibrary {
             displayName = "MAN TGX 18.640 Lion S",
             drawableRes = R.drawable.rig_head_man,
             aspectRatio = 900f / 541f,
-            fifthWheelXFraction = 0.310f,
-            fifthWheelHeightFromBottom = 0.320f,
+            fifthWheelXFraction = 0.280f,
+            fifthWheelHeightFromBottom = 0.325f,
+            cabBackXFraction = 0.578f,
             headlightX = 0.972f,
             headlightY = 0.790f,
             brandAccent = SignalEmerald,
@@ -183,9 +199,10 @@ object RigSpriteLibrary {
                 tankStartX = 0.285f,
                 tankEndX = 0.530f,
                 tankTopY = 0.745f,
-                tankBottomY = 0.914f,
-                rearTagAxleX = 0.009f,
+                tankBottomY = 0.916f,
                 forwardPusherAxleX = 0.351f,
+                chassisSplitX = 0.440f,
+                ballastStretchRatio = 0.165f,
             ),
         ),
     )
@@ -196,8 +213,10 @@ object RigSpriteLibrary {
             oemLabel = "Schmitz Cargobull • Thermo King SLXi",
             drawableRes = R.drawable.rig_trailer_reefer,
             aspectRatio = 1100f / 428f,
-            kingpinFromRightFraction = 0.115f,
-            relativeHeightToHead = 0.93f,
+            kingpinFromRightFraction = 0.096f,
+            wheelBottomY = 0.995f,
+            apronBottomY = 0.701f,
+            relativeHeightToHead = 1.035f,
             combinedLengthMeters = 16.5f,
             axleLabel = "3-Axle Reefer",
             accent = MaritimeCyan,
@@ -207,8 +226,10 @@ object RigSpriteLibrary {
             oemLabel = "Krone Profi Liner Tautliner",
             drawableRes = R.drawable.rig_trailer_curtain,
             aspectRatio = 1100f / 401f,
-            kingpinFromRightFraction = 0.105f,
-            relativeHeightToHead = 0.91f,
+            kingpinFromRightFraction = 0.100f,
+            wheelBottomY = 0.975f,
+            apronBottomY = 0.691f,
+            relativeHeightToHead = 1.060f,
             combinedLengthMeters = 16.5f,
             axleLabel = "3-Axle Mega",
             accent = HighwayAmber,
@@ -218,8 +239,10 @@ object RigSpriteLibrary {
             oemLabel = "Kögel Box Aero Dry Van",
             drawableRes = R.drawable.rig_trailer_dryvan,
             aspectRatio = 1100f / 401f,
-            kingpinFromRightFraction = 0.120f,
-            relativeHeightToHead = 0.92f,
+            kingpinFromRightFraction = 0.086f,
+            wheelBottomY = 0.998f,
+            apronBottomY = 0.691f,
+            relativeHeightToHead = 1.030f,
             combinedLengthMeters = 16.5f,
             axleLabel = "3-Axle Aero",
             accent = Color(0xFF94A3B8),
@@ -229,8 +252,10 @@ object RigSpriteLibrary {
             oemLabel = "Feldbinder Stainless ADR Tank",
             drawableRes = R.drawable.rig_trailer_tanker,
             aspectRatio = 1100f / 384f,
-            kingpinFromRightFraction = 0.130f,
-            relativeHeightToHead = 0.90f,
+            kingpinFromRightFraction = 0.110f,
+            wheelBottomY = 0.997f,
+            apronBottomY = 0.656f,
+            relativeHeightToHead = 0.920f,
             combinedLengthMeters = 16.0f,
             axleLabel = "3-Axle ADR",
             accent = Color(0xFFFF7043),
@@ -240,8 +265,10 @@ object RigSpriteLibrary {
             oemLabel = "Faymonville Lowboy • Excavator Load",
             drawableRes = R.drawable.rig_trailer_lowboy,
             aspectRatio = 1100f / 343f,
-            kingpinFromRightFraction = 0.105f,
-            relativeHeightToHead = 0.81f,
+            kingpinFromRightFraction = 0.082f,
+            wheelBottomY = 0.997f,
+            apronBottomY = 0.586f,
+            relativeHeightToHead = 0.765f,
             combinedLengthMeters = 18.8f,
             axleLabel = "3-Axle Lowbed",
             accent = HighwayAmber,
@@ -251,8 +278,10 @@ object RigSpriteLibrary {
             oemLabel = "Kögel Cargo Flatbed • Steel Load",
             drawableRes = R.drawable.rig_trailer_flatbed,
             aspectRatio = 1100f / 291f,
-            kingpinFromRightFraction = 0.110f,
-            relativeHeightToHead = 0.67f,
+            kingpinFromRightFraction = 0.100f,
+            wheelBottomY = 0.997f,
+            apronBottomY = 0.615f,
+            relativeHeightToHead = 0.815f,
             combinedLengthMeters = 16.5f,
             axleLabel = "3-Axle Flat",
             accent = Color(0xFFCBD5E1),
@@ -262,8 +291,10 @@ object RigSpriteLibrary {
             oemLabel = "40ft High-Cube ISO Chassis",
             drawableRes = R.drawable.rig_trailer_intermodal,
             aspectRatio = 1100f / 392f,
-            kingpinFromRightFraction = 0.120f,
-            relativeHeightToHead = 0.91f,
+            kingpinFromRightFraction = 0.094f,
+            wheelBottomY = 0.997f,
+            apronBottomY = 0.694f,
+            relativeHeightToHead = 1.020f,
             combinedLengthMeters = 16.5f,
             axleLabel = "3-Axle ISO",
             accent = MaritimeCyan,
@@ -273,8 +304,10 @@ object RigSpriteLibrary {
             oemLabel = "EcoCombi 25.25m B-Double",
             drawableRes = R.drawable.rig_trailer_double,
             aspectRatio = 1100f / 218f,
-            kingpinFromRightFraction = 0.085f,
-            relativeHeightToHead = 0.82f,
+            kingpinFromRightFraction = 0.056f,
+            wheelBottomY = 0.995f,
+            apronBottomY = 0.716f,
+            relativeHeightToHead = 1.065f,
             combinedLengthMeters = 25.25f,
             axleLabel = "6-Axle B-Double",
             accent = SignalEmerald,
