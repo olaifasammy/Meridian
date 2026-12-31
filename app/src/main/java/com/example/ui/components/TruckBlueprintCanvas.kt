@@ -36,6 +36,7 @@ fun TruckBlueprintStage(
     isGovRegistered: Boolean = false,
     onPlateClick: (() -> Unit)? = null,
     initialDetached: Boolean = false,
+    showTopTelemetry: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     ModularRigStage(
@@ -46,6 +47,7 @@ fun TruckBlueprintStage(
         isGovRegistered = isGovRegistered,
         onPlateClick = onPlateClick,
         initialDetached = initialDetached,
+        showTopTelemetry = showTopTelemetry,
         modifier = modifier,
     )
 }

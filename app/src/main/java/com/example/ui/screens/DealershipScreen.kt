@@ -268,7 +268,7 @@ fun DealershipScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.46f),
+                .weight(0.39f),
         ) {
             ShowroomSpotlightBackdrop(accent = accent)
 
@@ -280,9 +280,10 @@ fun DealershipScreen(
                     platePreview = platePreview,
                     isGovRegistered = false,
                     onPlateClick = { showPlateDialog = true },
+                    showTopTelemetry = false,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 64.dp, bottom = 52.dp),
+                        .padding(top = 62.dp),
                 )
             } else {
                 AnimatedContent(
@@ -306,22 +307,21 @@ fun DealershipScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-            }
 
-            // Soft editorial floor vignette fading into the brand ribbon
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color(0xBA04070D),
-                            0.22f to Color.Transparent,
-                            0.64f to Color.Transparent,
-                            0.88f to Color(0xCC05080E),
-                            1.0f to ShowroomAbyss,
+                // Soft vignette only for full-bleed 3D photo mode
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color(0xBA04070D),
+                                0.24f to Color.Transparent,
+                                0.78f to Color.Transparent,
+                                1.0f to ShowroomAbyss,
+                            ),
                         ),
-                    ),
-            )
+                )
+            }
 
             // Minimalist Single-Row Top Bar
             ShowroomTopBar(
@@ -338,12 +338,12 @@ fun DealershipScreen(
                     .fillMaxWidth(),
             )
 
-            // Floating 3D / RIG view toggle pill anchored right below cash badge
+            // Floating 3D / RIG view toggle pill anchored cleanly in stage top-right
             if (division == TransportMode.ROAD) {
                 Surface(
                     onClick = { showRigBay = !showRigBay },
                     shape = RoundedCornerShape(100.dp),
-                    color = Color(0xCC0A111D),
+                    color = Color(0xD80A111D),
                     border = BorderStroke(1.dp, if (showRigBay) MaritimeCyan.copy(alpha = 0.65f) else ShowroomHairlineStrong),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -415,148 +415,153 @@ fun DealershipScreen(
                     }
                 }
             }
+        }
 
-            // Editorial Hero Identity & Sticker Price Plaque
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
+        // === 1B. DEDICATED EDITORIAL IDENTITY & PRICE PLAQUE (Zero Overlap Guarantee) ===
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF0A111D), Color(0xFF070C14)),
+                    ),
+                )
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f).padding(end = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        Text(
-                            text = "${activeBrand.name.uppercase(Locale.US)} · ${activeBrand.country.uppercase(Locale.US)}",
-                            style = MonoSmall.copy(
-                                color = accent,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.4.sp,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!levelOk) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(HighwayAmber.copy(alpha = 0.16f))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                            ) {
-                                Icon(Icons.Rounded.Lock, null, tint = HighwayAmber, modifier = Modifier.size(10.dp))
-                                Text("LV ${activeModel.minReputation}", style = MonoSmall.copy(color = HighwayAmber, fontSize = 8.sp, fontWeight = FontWeight.Bold))
-                            }
-                        }
-                    }
-
                     Text(
-                        text = activeModel.modelName,
-                        fontFamily = SpaceGroteskFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 23.sp,
-                        letterSpacing = (-0.4).sp,
-                        color = InkWhite,
+                        text = "${activeBrand.name.uppercase(Locale.US)} · ${activeBrand.country.uppercase(Locale.US)}",
+                        style = MonoSmall.copy(
+                            color = accent,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.4.sp,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (division == TransportMode.ROAD) {
-                            Surface(
-                                onClick = { showPlateDialog = true },
-                                shape = RoundedCornerShape(4.dp),
-                                color = Color(0xFFF3F6FA),
-                                border = BorderStroke(1.dp, Color(0xFF0F172A)),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("dealer_stage_plate_badge"),
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(12.dp)
-                                            .height(17.dp)
-                                            .background(Color(0xFF1D4ED8)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text("EU", color = Color.White, fontSize = 5.sp, fontWeight = FontWeight.ExtraBold)
-                                    }
-                                    Text(
-                                        text = platePreview,
-                                        color = Color(0xFF0F172A),
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 9.sp,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                    )
-                                }
-                            }
+                    if (!levelOk) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(HighwayAmber.copy(alpha = 0.16f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        ) {
+                            Icon(Icons.Rounded.Lock, null, tint = HighwayAmber, modifier = Modifier.size(10.dp))
+                            Text("LV ${activeModel.minReputation}", style = MonoSmall.copy(color = HighwayAmber, fontSize = 8.sp, fontWeight = FontWeight.Bold))
                         }
-                        Text(
-                            text = if (division == TransportMode.ROAD) {
-                                "${buildConfig.engine.shortLabel} · ${buildConfig.chassis.shortLabel} · ${buildConfig.equipmentType.shortLabel}"
-                            } else activeModel.specTag,
-                            style = MonoSmall.copy(
-                                color = InkSecondary,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
 
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = if (division == TransportMode.ROAD) "CONFIGURED" else "FACTORY PRICE",
-                        style = MonoSmall.copy(
-                            color = InkMuted,
-                            fontSize = 7.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
-                        ),
-                    )
-                    Text(
-                        text = "$${formatCompact(totalPrice)}",
-                        style = MonoLarge.copy(
-                            color = InkWhite,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                    )
-                    val deltaPrice = totalPrice - activeModel.purchasePrice
-                    if (division == TransportMode.ROAD && abs(deltaPrice) >= 100.0) {
-                        Text(
-                            text = if (deltaPrice > 0) "+$${formatCompact(deltaPrice)} OPTIONS" else "-$${formatCompact(-deltaPrice)} SAVED",
-                            style = MonoSmall.copy(
-                                color = if (deltaPrice > 0) HighwayAmber else SignalEmerald,
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                            ),
-                        )
-                    } else if (brandModels.size > 1) {
-                        Text(
-                            text = "${selectedModelIdx + 1} / ${brandModels.size} MODELS",
-                            style = MonoSmall.copy(color = InkMuted, fontSize = 8.sp, letterSpacing = 0.8.sp),
-                        )
+                Text(
+                    text = activeModel.modelName,
+                    fontFamily = SpaceGroteskFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                    letterSpacing = (-0.3).sp,
+                    color = InkWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (division == TransportMode.ROAD) {
+                        Surface(
+                            onClick = { showPlateDialog = true },
+                            shape = RoundedCornerShape(4.dp),
+                            color = Color(0xFFF3F6FA),
+                            border = BorderStroke(1.dp, Color(0xFF0F172A)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("dealer_stage_plate_badge"),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(12.dp)
+                                        .height(16.dp)
+                                        .background(Color(0xFF1D4ED8)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("EU", color = Color.White, fontSize = 5.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                                Text(
+                                    text = platePreview,
+                                    color = Color(0xFF0F172A),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 9.sp,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
                     }
+                    Text(
+                        text = if (division == TransportMode.ROAD) {
+                            "${buildConfig.engine.shortLabel} · ${buildConfig.chassis.shortLabel} · ${buildConfig.equipmentType.shortLabel}"
+                        } else activeModel.specTag,
+                        style = MonoSmall.copy(
+                            color = InkSecondary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = if (division == TransportMode.ROAD) "CONFIGURED" else "FACTORY PRICE",
+                    style = MonoSmall.copy(
+                        color = InkMuted,
+                        fontSize = 7.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                    ),
+                )
+                Text(
+                    text = "$${formatCompact(totalPrice)}",
+                    style = MonoLarge.copy(
+                        color = InkWhite,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+                val deltaPrice = totalPrice - activeModel.purchasePrice
+                if (division == TransportMode.ROAD && abs(deltaPrice) >= 100.0) {
+                    Text(
+                        text = if (deltaPrice > 0) "+$${formatCompact(deltaPrice)} OPTIONS" else "-$${formatCompact(-deltaPrice)} SAVED",
+                        style = MonoSmall.copy(
+                            color = if (deltaPrice > 0) HighwayAmber else SignalEmerald,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        ),
+                    )
+                } else if (brandModels.size > 1) {
+                    Text(
+                        text = "${selectedModelIdx + 1} / ${brandModels.size} MODELS",
+                        style = MonoSmall.copy(color = InkMuted, fontSize = 8.sp, letterSpacing = 0.8.sp),
+                    )
                 }
             }
         }
+        HorizontalDivider(color = ShowroomHairline)
 
         // === 2. CLEAN OEM BRAND & MODEL RIBBON ===
         Row(

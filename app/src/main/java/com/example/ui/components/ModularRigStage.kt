@@ -1,6 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -16,6 +20,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,8 +75,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.GameSfx
 import com.example.audio.MeridianAudioManager
+import com.example.game.ChassisConfig
 import com.example.game.ComputedVehicleSpecs
 import com.example.game.RealTrailerCatalog
+import com.example.game.TankOption
 import com.example.game.TruckBuildConfig
 import com.example.media.RigSpriteLibrary
 import com.example.media.RigTrailerSprite
@@ -80,6 +87,7 @@ import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.InkWhite
 import com.example.ui.theme.MaritimeCyan
 import com.example.ui.theme.SignalEmerald
+import com.example.ui.theme.SpaceGroteskFont
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -100,6 +108,7 @@ fun ModularRigStage(
     isGovRegistered: Boolean = false,
     onPlateClick: (() -> Unit)? = null,
     initialDetached: Boolean = false,
+    showTopTelemetry: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -124,6 +133,94 @@ fun ModularRigStage(
     val lockFlareAlpha = remember { Animatable(0f) }
     // Subtle headlamp high-beam flash on hitch lock
     val headlightBoost = remember { Animatable(0f) }
+
+    // Option-A Chassis Axle & Fuel Tank Live Transition States
+    val thirdAxleProgress = remember {
+        Animatable(if (config.chassis.axles >= 3) 1f else 0f)
+    }
+    val fourthAxleProgress = remember {
+        Animatable(if (config.chassis.axles >= 4) 1f else 0f)
+    }
+    val chassisLockFlash = remember { Animatable(0f) }
+    var isFirstChassis by remember { mutableStateOf(true) }
+
+    val tankLengthAnim = remember { Animatable(config.tank.visualLengthRatio) }
+    val tankSheenProgress = remember { Animatable(0f) }
+    val tankLockFlash = remember { Animatable(0f) }
+    var isFirstTank by remember { mutableStateOf(true) }
+
+    // Brief floating hardware swap callout pill (auto-hides after 1.7s)
+    var swapCallout by remember { mutableStateOf<Pair<String, Color>?>(null) }
+
+    LaunchedEffect(config.chassis) {
+        val targetThird = if (config.chassis.axles >= 3) 1f else 0f
+        val targetFourth = if (config.chassis.axles >= 4) 1f else 0f
+        if (isFirstChassis) {
+            isFirstChassis = false
+            thirdAxleProgress.snapTo(targetThird)
+            fourthAxleProgress.snapTo(targetFourth)
+            return@LaunchedEffect
+        }
+        swapCallout = "${config.chassis.shortLabel} ${config.chassis.displayName.uppercase()} · ${config.chassis.gcwLimitTons.toInt()}T GCW" to config.chassis.accent
+        launch { MeridianAudioManager.playSfx(GameSfx.AIR_BRAKE_DISPATCH) }
+        launch {
+            thirdAxleProgress.animateTo(
+                targetValue = targetThird,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 210f),
+            )
+        }
+        launch {
+            if (targetFourth > 0f) delay(95)
+            fourthAxleProgress.animateTo(
+                targetValue = targetFourth,
+                animationSpec = spring(dampingRatio = 0.66f, stiffness = 200f),
+            )
+        }
+        launch {
+            delay(if (targetThird > 0f) 110 else 0)
+            suspensionBounceDp.animateTo(3.4f, tween(80))
+            suspensionBounceDp.animateTo(-1.2f, tween(100))
+            suspensionBounceDp.animateTo(0f, spring(dampingRatio = 0.60f, stiffness = 280f))
+        }
+        launch {
+            chassisLockFlash.snapTo(1f)
+            chassisLockFlash.animateTo(0f, tween(680, easing = FastOutSlowInEasing))
+        }
+        delay(1750)
+        if (swapCallout?.first?.startsWith(config.chassis.shortLabel) == true) {
+            swapCallout = null
+        }
+    }
+
+    LaunchedEffect(config.tank) {
+        val targetLen = config.tank.visualLengthRatio
+        if (isFirstTank) {
+            isFirstTank = false
+            tankLengthAnim.snapTo(targetLen)
+            return@LaunchedEffect
+        }
+        swapCallout = "${config.tank.shortLabel} · ${config.tank.displayName.uppercase()}" to HighwayAmber
+        launch { MeridianAudioManager.playSfx(GameSfx.WRENCH_INSTALL) }
+        launch {
+            tankLengthAnim.animateTo(
+                targetValue = targetLen,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 220f),
+            )
+        }
+        launch {
+            tankSheenProgress.snapTo(0f)
+            tankSheenProgress.animateTo(1f, tween(640, easing = FastOutSlowInEasing))
+            tankSheenProgress.snapTo(0f)
+        }
+        launch {
+            tankLockFlash.snapTo(1f)
+            tankLockFlash.animateTo(0f, tween(580, easing = FastOutSlowInEasing))
+        }
+        delay(1750)
+        if (swapCallout?.first?.startsWith(config.tank.shortLabel) == true) {
+            swapCallout = null
+        }
+    }
 
     // Animate hitching, detaching, and live trailer swaps with realistic air-brake SFX + physics
     LaunchedEffect(targetTrailerSprite?.equipmentType, isDetached) {
@@ -362,7 +459,10 @@ fun ModularRigStage(
             val headW = headH * headSprite.aspectRatio
 
             // Compute tractor horizontal position (centered solo vs front-right anchored hitched)
-            val soloHeadLeft = (stageW - headW) * 0.5f
+            val rearOverhangShiftPx = if (headSprite.chassisAnchors.rearTagAxleX < 0.02f) {
+                (0.02f - headSprite.chassisAnchors.rearTagAxleX) * headW * 0.65f * thirdAxleProgress.value
+            } else 0f
+            val soloHeadLeft = (stageW - headW) * 0.5f + rearOverhangShiftPx
             val hitchedHeadLeft = if (refTrailer != null) {
                 val th = headH * refTrailer.relativeHeightToHead
                 val tw = th * refTrailer.aspectRatio
@@ -398,15 +498,16 @@ fun ModularRigStage(
 
             // 2A. Grounded Contact Shadow + Headlight Cone + Fifth-Wheel Lock Spark (Behind/Floor Layer)
             Canvas(modifier = Modifier.fillMaxSize()) {
-                // Soft elliptical contact shadow under tractor
+                // Soft elliptical contact shadow under tractor (expands smoothly under added rear tag axle)
+                val rearTagShadowPad = (0.14f * headW * thirdAxleProgress.value)
                 drawOval(
                     brush = Brush.radialGradient(
                         colors = listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent),
-                        center = Offset(headLeftPx + headW * 0.50f, floorY + 2f),
-                        radius = headW * 0.58f,
+                        center = Offset(headLeftPx + headW * 0.50f - rearTagShadowPad * 0.45f, floorY + 2f),
+                        radius = headW * 0.58f + rearTagShadowPad * 0.55f,
                     ),
-                    topLeft = Offset(headLeftPx - headW * 0.08f, floorY - 7.dp.toPx()),
-                    size = Size(headW * 1.16f, 16.dp.toPx()),
+                    topLeft = Offset(headLeftPx - headW * 0.08f - rearTagShadowPad, floorY - 7.dp.toPx()),
+                    size = Size(headW * 1.16f + rearTagShadowPad, 16.dp.toPx()),
                 )
 
                 // Soft elliptical contact shadow under trailer (moves live with trailer!)
@@ -523,6 +624,39 @@ fun ModularRigStage(
                     .height(with(density) { headH.toDp() }),
             )
 
+            // 2C-bis. Dynamic Hardware Overlays (Fuel Tank Module + Extra Chassis Axles & Mudguards)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawFuelTankOverlay(
+                    anchors = headSprite.chassisAnchors,
+                    headLeftPx = headLeftPx,
+                    headTopPx = headTopPx + idleBobPx + suspensionPx,
+                    headW = headW,
+                    headH = headH,
+                    animatedLengthRatio = tankLengthAnim.value,
+                    sheenProgress = tankSheenProgress.value,
+                    lockFlash = tankLockFlash.value,
+                    forwardPusherProgress = fourthAxleProgress.value,
+                    tankOption = config.tank,
+                    accentColor = animLivery,
+                    isDarkStyleFrame = headSprite.manufacturerId == "man",
+                )
+                drawChassisAxleOverlay(
+                    anchors = headSprite.chassisAnchors,
+                    headLeftPx = headLeftPx,
+                    headTopPx = headTopPx,
+                    headW = headW,
+                    headH = headH,
+                    floorY = floorY,
+                    suspensionPx = suspensionPx,
+                    idleBobPx = idleBobPx,
+                    thirdAxleProgress = thirdAxleProgress.value,
+                    fourthAxleProgress = fourthAxleProgress.value,
+                    chassis = config.chassis,
+                    lockFlash = chassisLockFlash.value,
+                    showCadOverlay = showCadOverlay,
+                )
+            }
+
             // 2D. SEMI-TRAILER (Layer 2 — glides in horizontally and docks over fifth-wheel!)
             if (activeTr != null) {
                 Image(
@@ -627,66 +761,107 @@ fun ModularRigStage(
             }
         }
 
-        // 3. Top Floating Telemetry Row (EU Plate + Powertrain Spec)
-        Row(
+        // 2F. Brief Floating Swap Telemetry Pill (shows on Chassis / Tank transitions)
+        AnimatedVisibility(
+            visible = swapCallout != null,
+            enter = fadeIn(tween(180)) + slideInVertically { -it / 2 },
+            exit = fadeOut(tween(260)),
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .align(Alignment.TopCenter)
+                .padding(top = if (showTopTelemetry) 38.dp else 8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(5.dp),
-                    color = Color(0xFFF3F6FA),
-                    border = BorderStroke(1.2.dp, Color(0xFF0F172A)),
-                    modifier = Modifier.then(
-                        if (onPlateClick != null) {
-                            Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("rig_stage_plate_badge")
-                                .clickable { onPlateClick() }
-                        } else Modifier,
-                    ),
+            swapCallout?.let { (label, accent) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(100.dp))
+                        .background(Color(0xE6070D17))
+                        .border(1.dp, accent.copy(alpha = 0.72f), RoundedCornerShape(100.dp))
+                        .padding(horizontal = 11.dp, vertical = 4.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .width(13.dp)
-                                .height(20.dp)
-                                .background(Color(0xFF1D4ED8)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("EU", color = Color.White, fontSize = 6.sp, fontWeight = FontWeight.ExtraBold)
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(accent),
+                    )
+                    Text(
+                        text = label,
+                        fontFamily = SpaceGroteskFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.5.sp,
+                        letterSpacing = 0.7.sp,
+                        color = InkWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        // 3. Top Floating Telemetry Row (EU Plate + Powertrain Spec)
+        if (showTopTelemetry) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(5.dp),
+                        color = Color(0xFFF3F6FA),
+                        border = BorderStroke(1.2.dp, Color(0xFF0F172A)),
+                        modifier = Modifier.then(
+                            if (onPlateClick != null) {
+                                Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("rig_stage_plate_badge")
+                                    .clickable { onPlateClick() }
+                            } else Modifier,
+                        ),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .width(13.dp)
+                                    .height(20.dp)
+                                    .background(Color(0xFF1D4ED8)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("EU", color = Color.White, fontSize = 6.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Text(
+                                text = platePreview.ifBlank { "EU-TMP-101" },
+                                color = Color(0xFF0F172A),
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
                         }
-                        Text(
-                            text = platePreview.ifBlank { "EU-TMP-101" },
-                            color = Color(0xFF0F172A),
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 10.sp,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
                     }
+                    Text(
+                        text = if (isGovRegistered) "GOV REG" else "TEMP PLATE",
+                        color = if (isGovRegistered) SignalEmerald else HighwayAmber,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.6.sp,
+                    )
                 }
                 Text(
-                    text = if (isGovRegistered) "GOV REG" else "TEMP PLATE",
-                    color = if (isGovRegistered) SignalEmerald else HighwayAmber,
-                    fontSize = 9.sp,
+                    text = "${specs.horsepower} HP • ${specs.torqueNm} Nm • ${config.chassis.shortLabel}",
+                    color = engineCoreColor,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.6.sp,
                 )
             }
-            Text(
-                text = "${specs.horsepower} HP • ${specs.torqueNm} Nm • ${config.chassis.shortLabel}",
-                color = engineCoreColor,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.ExtraBold,
-            )
         }
 
         // 4. Bottom Floating Studio Control Bar (Trailer OEM / BOBTAIL Status + HITCH / DETACH + CAD)

@@ -13,6 +13,34 @@ import com.example.ui.theme.SignalEmerald
  * All tractor heads face RIGHT with their bare chassis frame and fifth-wheel plate on the LEFT.
  * Bottom edge (y = 1.0f) corresponds directly to the tire-to-road contact patch.
  */
+/**
+ * Normalized side-profile frame coordinates (x: 0..1 from left, y: 0..1 from top)
+ * used to composite dynamic extra axles (6×2 / 6×4 / 8×4) and animated saddle fuel tanks
+ * directly onto each photorealistic bare tractor head.
+ */
+data class RigChassisAnchors(
+    /** Baked rear drive tire horizontal center (0..1 of head width). */
+    val rearWheelX: Float,
+    /** Baked front steer tire horizontal center (0..1 of head width). */
+    val frontWheelX: Float,
+    /** Exact baked tire center Y (0..1 of head height) matching WebP contact patch. */
+    val wheelCenterY: Float,
+    /** Tire outer radius expressed as fraction of head height. */
+    val wheelRadiusRatio: Float,
+    /** Top/bottom Y edges of the steel ladder chassis rail (0..1 of head height). */
+    val railTopY: Float,
+    val railBottomY: Float,
+    /** Fuel tank bay horizontal span (between rear mudguard & AdBlue/exhaust box). */
+    val tankStartX: Float,
+    val tankEndX: Float,
+    val tankTopY: Float,
+    val tankBottomY: Float,
+    /** Horizontal center for the added 3rd axle immediately behind the rear drive tire (6×2 / 6×4 / 8×4). */
+    val rearTagAxleX: Float,
+    /** Horizontal center for the added 4th tridem axle ahead of the rear drive tire (8×4). */
+    val forwardPusherAxleX: Float,
+)
+
 data class RigHeadSprite(
     val manufacturerId: String,
     val displayName: String,
@@ -28,6 +56,8 @@ data class RigHeadSprite(
     val headlightY: Float,
     /** Subtle factory trim accent used when spotlighting the showroom bay. */
     val brandAccent: Color,
+    /** Exact axle, frame rail, and fuel tank coordinates for Option-A hardware overlays. */
+    val chassisAnchors: RigChassisAnchors,
 )
 
 /**
@@ -68,6 +98,20 @@ object RigSpriteLibrary {
             headlightX = 0.985f,
             headlightY = 0.855f,
             brandAccent = HighwayAmber,
+            chassisAnchors = RigChassisAnchors(
+                rearWheelX = 0.148f,
+                frontWheelX = 0.769f,
+                wheelCenterY = 0.867f,
+                wheelRadiusRatio = 0.126f,
+                railTopY = 0.728f,
+                railBottomY = 0.778f,
+                tankStartX = 0.344f,
+                tankEndX = 0.610f,
+                tankTopY = 0.746f,
+                tankBottomY = 0.916f,
+                rearTagAxleX = -0.038f,
+                forwardPusherAxleX = 0.334f,
+            ),
         ),
         "mercedes" to RigHeadSprite(
             manufacturerId = "mercedes",
@@ -79,6 +123,20 @@ object RigSpriteLibrary {
             headlightX = 0.985f,
             headlightY = 0.805f,
             brandAccent = MaritimeCyan,
+            chassisAnchors = RigChassisAnchors(
+                rearWheelX = 0.160f,
+                frontWheelX = 0.775f,
+                wheelCenterY = 0.868f,
+                wheelRadiusRatio = 0.128f,
+                railTopY = 0.730f,
+                railBottomY = 0.776f,
+                tankStartX = 0.328f,
+                tankEndX = 0.506f,
+                tankTopY = 0.744f,
+                tankBottomY = 0.916f,
+                rearTagAxleX = -0.011f,
+                forwardPusherAxleX = 0.331f,
+            ),
         ),
         "scania" to RigHeadSprite(
             manufacturerId = "scania",
@@ -90,6 +148,20 @@ object RigSpriteLibrary {
             headlightX = 0.975f,
             headlightY = 0.785f,
             brandAccent = Color(0xFFFF7043),
+            chassisAnchors = RigChassisAnchors(
+                rearWheelX = 0.247f,
+                frontWheelX = 0.788f,
+                wheelCenterY = 0.866f,
+                wheelRadiusRatio = 0.130f,
+                railTopY = 0.722f,
+                railBottomY = 0.774f,
+                tankStartX = 0.372f,
+                tankEndX = 0.552f,
+                tankTopY = 0.738f,
+                tankBottomY = 0.914f,
+                rearTagAxleX = 0.089f,
+                forwardPusherAxleX = 0.405f,
+            ),
         ),
         "man" to RigHeadSprite(
             manufacturerId = "man",
@@ -101,6 +173,20 @@ object RigSpriteLibrary {
             headlightX = 0.972f,
             headlightY = 0.790f,
             brandAccent = SignalEmerald,
+            chassisAnchors = RigChassisAnchors(
+                rearWheelX = 0.180f,
+                frontWheelX = 0.764f,
+                wheelCenterY = 0.869f,
+                wheelRadiusRatio = 0.128f,
+                railTopY = 0.732f,
+                railBottomY = 0.778f,
+                tankStartX = 0.285f,
+                tankEndX = 0.530f,
+                tankTopY = 0.745f,
+                tankBottomY = 0.914f,
+                rearTagAxleX = 0.009f,
+                forwardPusherAxleX = 0.351f,
+            ),
         ),
     )
 
