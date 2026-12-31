@@ -9,14 +9,17 @@ import com.example.ui.theme.MaritimeCyan
 import com.example.ui.theme.SignalEmerald
 
 /**
- * Verified millimeter-aligned side-profile tractor head sprite descriptor.
- * All tractor heads face RIGHT with their bare chassis frame and fifth-wheel plate on the LEFT.
- * Bottom edge (y = 1.0f) corresponds directly to the tire-to-road contact patch.
- */
-/**
- * Normalized side-profile frame coordinates (x: 0..1 from left, y: 0..1 from top)
- * used to composite dynamic extra axles (6×2 / 6×4 / 8×4) and animated saddle fuel tanks
- * directly onto each photorealistic bare tractor head.
+ * Verified millimeter-aligned side-profile tractor head & semi-trailer sprite catalog.
+ *
+ * IMPORTANT FOR CATALOG EXPANSION:
+ * Read `VEHICLE_RIG_PIPELINE.md` in the repository root before adding new trucks or trailers.
+ * Key invariants enforced by [com.example.ui.components.ModularRigStage] and [com.example.ui.components.drawChassisAxleOverlay]:
+ * - All tractor heads face RIGHT as 4×2 base units with bottom tires flush near y = 0.995.
+ * - Extra axles (6×2 / 6×4 / 8×4) ALWAYS deploy forward of [RigChassisAnchors.rearWheelX] (never rearward)
+ *   using [RigChassisAnchors.chassisSplitX] + [RigChassisAnchors.ballastStretchRatio] on 8×4 so hitched
+ *   trailers never overlap the rearmost drive tire.
+ * - Every trailer must satisfy cab-gap (>= 0.08*headH), landing-gear clearance (>= 0.01*headH), and
+ *   flush fifth-wheel saddle seating via [RigTrailerSprite.wheelBottomY] & [RigTrailerSprite.apronBottomY].
  */
 data class RigChassisAnchors(
     /** Baked rear drive tire horizontal center (0..1 of head width). */
