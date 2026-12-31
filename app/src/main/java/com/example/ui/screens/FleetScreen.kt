@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
@@ -49,6 +50,8 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -173,6 +176,9 @@ fun FleetScreen(
     onInspectGps: (String) -> Unit,
     onGoToContracts: () -> Unit,
     onOpenShop: () -> Unit,
+    onAttachTrailer: (String, String) -> Unit = { _, _ -> },
+    onDetachTrailer: (String) -> Unit = {},
+    onSellTrailer: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val activeDiv = uiState.activeDivision
@@ -270,8 +276,13 @@ fun FleetScreen(
                 initialUnitId = selectedUnitId,
                 currentCash = uiState.cash,
                 accent = activeDiv.accent,
+                ownedTrailers = uiState.trailers,
                 onBack = { view = GarageView.HUB },
                 onUpdateMechanics = onUpdateMechanics,
+                onAttachTrailer = onAttachTrailer,
+                onDetachTrailer = onDetachTrailer,
+                onSellTrailer = onSellTrailer,
+                onOpenShop = onOpenShop,
             )
         }
     }
@@ -500,10 +511,10 @@ private fun GarageHubLanding(
                 GarageModuleTile(
                     title = "My Fleet",
                     subtitle = "${divisionFleet.size} owned",
-                    icon = when (activeDiv) {
-                        TransportMode.ROAD -> Icons.Rounded.LocalShipping
-                        TransportMode.SEA -> Icons.Rounded.DirectionsBoat
-                        TransportMode.AIR -> Icons.Rounded.Flight
+                    imageRes = when (activeDiv) {
+                        TransportMode.ROAD -> R.drawable.img_trailers_logistics_bay_1798679022697
+                        TransportMode.SEA -> R.drawable.img_fleet_ship
+                        TransportMode.AIR -> R.drawable.img_fleet_plane
                     },
                     accent = MaritimeCyan,
                     badge = if (divisionFleet.isNotEmpty()) "${divisionFleet.size}" else null,
@@ -514,7 +525,11 @@ private fun GarageHubLanding(
                 GarageModuleTile(
                     title = "Acquisition",
                     subtitle = "Dealerships",
-                    icon = Icons.Rounded.ShoppingBag,
+                    imageRes = when (activeDiv) {
+                        TransportMode.ROAD -> R.drawable.truck_volvo_fh16_studio_1798678369868
+                        TransportMode.SEA -> R.drawable.img_fleet_ship
+                        TransportMode.AIR -> R.drawable.img_fleet_plane
+                    },
                     accent = HighwayAmber,
                     badge = null,
                     testTagName = "garage_tile_acquisition",
@@ -530,7 +545,7 @@ private fun GarageHubLanding(
                 GarageModuleTile(
                     title = "Maintenance",
                     subtitle = "Check A / D book",
-                    icon = Icons.Rounded.MenuBook,
+                    imageRes = R.drawable.part_engine_v8,
                     accent = SignalEmerald,
                     badge = if (alerts > 0) "$alerts!" else null,
                     badgeColor = CriticalCoral,
@@ -541,7 +556,7 @@ private fun GarageHubLanding(
                 GarageModuleTile(
                     title = "Workshop Bay",
                     subtitle = "Parts, paint & plates",
-                    icon = Icons.Rounded.Palette,
+                    imageRes = R.drawable.part_chassis_frame,
                     accent = Color(0xFFB388FF),
                     badge = null,
                     testTagName = "garage_tile_livery",
@@ -577,7 +592,7 @@ private fun GarageHubLanding(
 private fun GarageModuleTile(
     title: String,
     subtitle: String,
-    icon: ImageVector,
+    @androidx.annotation.DrawableRes imageRes: Int,
     accent: Color,
     badge: String?,
     onClick: () -> Unit,
@@ -588,19 +603,48 @@ private fun GarageModuleTile(
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
-            .height(148.dp)
+            .height(156.dp)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    0.0f to accent.copy(alpha = 0.24f),
-                    0.65f to Color(0xFF10203A),
-                    1.0f to Color(0xFF0A1426),
-                ),
-            )
-            .border(1.5.dp, accent.copy(alpha = 0.55f), shape)
+            .background(Color(0xFF07111F))
+            .border(1.4.dp, accent.copy(alpha = 0.60f), shape)
             .clickable(onClick = onClick)
             .testTag(testTagName),
     ) {
+        // Full-bleed photorealistic studio image
+        MeridianAsyncImage(
+            modelRes = imageRes,
+            contentDescription = title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Rich dark bottom gradient scrim so typography pops effortlessly
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color(0x28050B16),
+                        0.45f to Color(0x55060E1E),
+                        0.76f to Color(0xCE060D1A),
+                        1.0f to Color(0xF5040811),
+                    ),
+                ),
+        )
+        // Top metallic accent strip
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        0.0f to accent.copy(alpha = 0.2f),
+                        0.5f to accent,
+                        1.0f to accent.copy(alpha = 0.2f),
+                    ),
+                ),
+        )
+
         if (badge != null) {
             Box(
                 modifier = Modifier
@@ -608,63 +652,49 @@ private fun GarageModuleTile(
                     .padding(10.dp)
                     .clip(CircleShape)
                     .background(badgeColor)
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                    .border(1.dp, Color(0xAAFFFFFF), CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
             ) {
                 Text(
                     text = badge,
-                    style = MonoSmall.copy(color = InkDark, fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                    style = MonoSmall.copy(color = InkDark, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp),
                 )
             }
         }
+
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(14.dp),
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Box(
                 modifier = Modifier
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0x66060C18))
-                    .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        Brush.verticalGradient(listOf(Color(0xFFEAF2FB), Color(0xFFB7CAE0))),
+                    )
+                    .padding(vertical = 5.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = accent,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(
-                            Brush.verticalGradient(listOf(Color(0xFFE2ECF7), Color(0xFFB1C4D9))),
-                        )
-                        .padding(vertical = 5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = title,
-                        fontFamily = SpaceGroteskFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = InkDark,
-                        maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.height(3.dp))
                 Text(
-                    text = subtitle,
-                    style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp),
+                    text = title.uppercase(Locale.US),
+                    fontFamily = SpaceGroteskFont,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 11.5.sp,
+                    letterSpacing = 0.6.sp,
+                    color = InkDark,
                     maxLines = 1,
                 )
             }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MonoSmall.copy(color = InkWhite.copy(alpha = 0.88f), fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+            )
         }
     }
 }
@@ -970,7 +1000,7 @@ private fun GarageUnitDetails(
     }) + 450.0).roundToInt().toDouble()
 
     val tpl = WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }
-    var showDetailXray by remember(unit.id) { mutableStateOf(false) }
+    var showDetailXray by remember(unit.id, unit.mode) { mutableStateOf(unit.mode == TransportMode.ROAD) }
     val unitConfig = remember(unit) {
         TruckBuildConfig(
             equipmentType = unit.resolvedEquipment,
@@ -1034,11 +1064,12 @@ private fun GarageUnitDetails(
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(liveryColor))
 
-        // Vehicle Showcase Stage (3D Studio Render <-> X-Ray CAD Hologram)
+        // Vehicle Showcase Stage (Photorealistic Modular Rig Bay <-> 3D Studio Render)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(200.dp),
+                .height(272.dp)
+                .background(Color(0xFF040912)),
         ) {
             if (unit.mode == TransportMode.ROAD && showDetailXray) {
                 TruckBlueprintStage(
@@ -1047,7 +1078,9 @@ private fun GarageUnitDetails(
                     manufacturerId = tpl?.manufacturerId ?: "volvo",
                     platePreview = unit.displayPlate,
                     isGovRegistered = unit.isGovRegistered,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 34.dp, bottom = 46.dp),
                 )
             } else {
                 MeridianAsyncImage(
@@ -1180,7 +1213,7 @@ private fun GarageUnitDetails(
                                 modifier = Modifier.size(13.dp),
                             )
                             Text(
-                                text = if (showDetailXray) "3D STUDIO" else "X-RAY CAD",
+                                text = if (showDetailXray) "3D STUDIO" else "RIG BAY",
                                 style = MonoSmall.copy(
                                     color = if (showDetailXray) MaritimeCyan else InkWhite,
                                     fontSize = 9.sp,
@@ -1513,8 +1546,13 @@ private fun GarageLiveryStudio(
     initialUnitId: String?,
     currentCash: Double,
     accent: Color,
+    ownedTrailers: List<com.example.game.OwnedTrailer> = emptyList(),
     onBack: () -> Unit,
     onUpdateMechanics: (String, TruckBuildConfig) -> Unit,
+    onAttachTrailer: (String, String) -> Unit = { _, _ -> },
+    onDetachTrailer: (String) -> Unit = {},
+    onSellTrailer: (String) -> Unit = {},
+    onOpenShop: () -> Unit = {},
 ) {
     var activeUnitId by remember { mutableStateOf(initialUnitId ?: divisionFleet.firstOrNull()?.id) }
     val unit = divisionFleet.firstOrNull { it.id == activeUnitId } ?: divisionFleet.firstOrNull()
@@ -1624,17 +1662,20 @@ private fun GarageLiveryStudio(
                 .weight(0.43f),
         ) {
             if (unit.mode == TransportMode.ROAD && showXrayStage) {
-                TruckBlueprintStage(
-                    config = draftConfig,
-                    specs = previewSpecs,
-                    manufacturerId = tpl?.manufacturerId ?: "volvo",
-                    platePreview = normalizedDraftPlate,
-                    isGovRegistered = unit.isGovRegistered,
-                    onPlateClick = if (!isMoving) ({ showPlateDialog = true }) else null,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 82.dp, bottom = 32.dp),
-                )
+                androidx.compose.runtime.key(unit.id, unit.isBobtail) {
+                    TruckBlueprintStage(
+                        config = draftConfig,
+                        specs = previewSpecs,
+                        manufacturerId = tpl?.manufacturerId ?: "volvo",
+                        platePreview = normalizedDraftPlate,
+                        isGovRegistered = unit.isGovRegistered,
+                        initialDetached = unit.isBobtail,
+                        onPlateClick = if (!isMoving) ({ showPlateDialog = true }) else null,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 82.dp, bottom = 32.dp),
+                    )
+                }
             } else {
                 MeridianAsyncImage(
                     modelRes = studioRenderFor(tpl?.manufacturerId, unit.mode),
@@ -1724,7 +1765,7 @@ private fun GarageLiveryStudio(
                                         modifier = Modifier.size(13.dp),
                                     )
                                     Text(
-                                        text = if (showXrayStage) "3D STUDIO" else "X-RAY CAD",
+                                        text = if (showXrayStage) "3D STUDIO" else "RIG BAY",
                                         style = MonoSmall.copy(
                                             color = if (showXrayStage) MaritimeCyan else InkWhite,
                                             fontSize = 9.sp,
@@ -1921,25 +1962,149 @@ private fun GarageLiveryStudio(
         ) {
             when (activeWorkshopTab) {
                 WorkshopTab.TRAILER -> {
+                    val spareTrailers = remember(ownedTrailers) {
+                        ownedTrailers.filter { it.hitchedToUnitId == null }
+                    }
+                    var selectedYardTrailer by remember { mutableStateOf<com.example.game.OwnedTrailer?>(null) }
+
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        // Quick Detach / Bobtail status tile for Road tractors
+                        if (unit.mode == TransportMode.ROAD) {
+                            item(key = "bobtail_action") {
+                                GamePartTile(
+                                    badge = if (unit.isBobtail) "TRACTOR ONLY" else "FIFTH-WHEEL",
+                                    title = if (unit.isBobtail) "Bobtail Active" else "Detach Trailer",
+                                    metric = if (unit.isBobtail) "No trailer hitched" else "Park at ${unit.currentHubCode} yard",
+                                    sub = if (unit.isBobtail) "Tap any spare or dealer trailer below to hitch." else "Keep your trailer saved in your Trailer Yard.",
+                                    priceTag = if (unit.isBobtail) "BOBTAIL" else "DETACH",
+                                    accent = if (unit.isBobtail) HighwayAmber else MaritimeCyan,
+                                    selected = unit.isBobtail,
+                                    thumbnailRes = null,
+                                    onClick = {
+                                        if (!isMoving && !unit.isBobtail) {
+                                            onDetachTrailer(unit.id)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+
+                        // Owned Spare Trailers in Player's Trailer Yard (Free Hitch at same hub!)
+                        if (unit.mode == TransportMode.ROAD && spareTrailers.isNotEmpty()) {
+                            items(spareTrailers, key = { "yard_${it.id}" }) { tr ->
+                                val sameHub = tr.currentHubCode == unit.currentHubCode
+                                val transferFee = if (sameHub) 0.0 else {
+                                    (com.example.game.WorldCatalog.distanceKm(tr.currentHubCode, unit.currentHubCode) * 0.75)
+                                        .roundToInt().toDouble().coerceIn(350.0, 2_500.0)
+                                }
+                                val trSprite = com.example.media.RigSpriteLibrary.resolveTrailer(tr.equipmentType)
+                                GamePartTile(
+                                    badge = "YARD • ${tr.code} @ ${tr.currentHubCode}",
+                                    title = tr.equipmentType.displayName,
+                                    metric = "${tr.conditionPct.toInt()}% cond • Resale $${formatCompact(tr.resaleValue)}",
+                                    sub = if (sameHub) "Parked at this hub — hitch for free or sell." else "Located at ${tr.currentHubCode} — move fee applies.",
+                                    priceTag = if (sameHub) "FREE HITCH" else "MOVE $${formatCompact(transferFee)}",
+                                    accent = SignalEmerald,
+                                    selected = false,
+                                    thumbnailRes = trSprite?.drawableRes,
+                                    thumbnailFit = true,
+                                    onClick = { if (!isMoving) selectedYardTrailer = tr },
+                                )
+                            }
+                        }
+
+                        // Dealer Upfit / Buy New Trailer options
                         items(availableRigs, key = { it.name }) { eq ->
-                            val isCurrent = unit.resolvedEquipment == eq
+                            val isCurrent = !unit.isBobtail && unit.resolvedEquipment == eq
                             val spec = RealTrailerCatalog.specFor(eq)
+                            val trSprite = com.example.media.RigSpriteLibrary.resolveTrailer(eq)
                             GamePartTile(
                                 badge = spec?.oemName?.uppercase(Locale.US) ?: eq.shortLabel,
                                 title = eq.displayName,
                                 metric = "${spec?.axleSpec ?: eq.shortLabel} • ${"%.2f".format(eq.rateBonus)}× rate",
                                 sub = eq.tagline,
-                                priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(eq.upfitCost)}",
+                                priceTag = if (isCurrent) "HITCHED" else "$${formatCompact(eq.upfitCost)}",
                                 accent = eq.accent,
                                 selected = draftConfig.equipmentType == eq,
+                                thumbnailRes = trSprite?.drawableRes,
+                                thumbnailFit = true,
                                 onClick = { if (!isMoving) draftConfig = draftConfig.copy(equipmentType = eq) },
                             )
                         }
+
+                        // Shortcut to buy standalone trailers in Dealership
+                        if (unit.mode == TransportMode.ROAD) {
+                            item(key = "buy_standalone_shortcut") {
+                                GamePartTile(
+                                    badge = "DEALERSHIP",
+                                    title = "Trailer Store",
+                                    metric = "Buy standalone trailers",
+                                    sub = "Deliver spare trailers to any owned hub yard.",
+                                    priceTag = "OPEN STORE",
+                                    accent = SignalEmerald,
+                                    selected = false,
+                                    thumbnailRes = null,
+                                    onClick = onOpenShop,
+                                )
+                            }
+                        }
+                    }
+
+                    selectedYardTrailer?.let { yardTr ->
+                        val sameHub = yardTr.currentHubCode == unit.currentHubCode
+                        val moveFee = if (sameHub) 0.0 else {
+                            (com.example.game.WorldCatalog.distanceKm(yardTr.currentHubCode, unit.currentHubCode) * 0.75)
+                                .roundToInt().toDouble().coerceIn(350.0, 2_500.0)
+                        }
+                        AlertDialog(
+                            onDismissRequest = { selectedYardTrailer = null },
+                            containerColor = Color(0xFF0E182A),
+                            title = {
+                                Text(
+                                    text = "${yardTr.code} • ${yardTr.equipmentType.shortLabel}",
+                                    fontFamily = SpaceGroteskFont,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkWhite,
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = "Parked at ${yardTr.currentHubCode} yard (${yardTr.conditionPct.toInt()}% condition).\n\n" +
+                                        if (sameHub) {
+                                            "Hitch to ${unit.callsign} for FREE (your previous trailer will stay safely parked at ${unit.currentHubCode})."
+                                        } else {
+                                            "Reposition from ${yardTr.currentHubCode} to ${unit.currentHubCode} ($${formatCompact(moveFee)}) and hitch to ${unit.callsign}."
+                                        },
+                                    color = InkSecondary,
+                                    fontSize = 13.sp,
+                                )
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        selectedYardTrailer = null
+                                        onAttachTrailer(unit.id, yardTr.id)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = SignalEmerald, contentColor = InkDark),
+                                ) {
+                                    Text(if (sameHub) "HITCH FREE" else "MOVE & HITCH", fontWeight = FontWeight.ExtraBold)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = {
+                                        selectedYardTrailer = null
+                                        onSellTrailer(yardTr.id)
+                                    },
+                                ) {
+                                    Text("SELL $${formatCompact(yardTr.resaleValue)}", color = CriticalCoral, fontWeight = FontWeight.Bold)
+                                }
+                            },
+                        )
                     }
                 }
 
@@ -1961,6 +2126,7 @@ private fun GarageLiveryStudio(
                                 priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
                                 accent = HighwayAmber,
                                 selected = draftConfig.engine == eng,
+                                thumbnailRes = com.example.media.MediaLibrary.Parts.forEngine(eng).previewRes,
                                 onClick = { if (!isMoving) draftConfig = draftConfig.copy(engine = eng) },
                             )
                         }
@@ -1984,6 +2150,7 @@ private fun GarageLiveryStudio(
                                 priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
                                 accent = ch.accent,
                                 selected = draftConfig.chassis == ch,
+                                thumbnailRes = com.example.media.MediaLibrary.Parts.forChassis(ch).previewRes,
                                 onClick = { if (!isMoving) draftConfig = draftConfig.copy(chassis = ch) },
                             )
                         }
@@ -2007,6 +2174,7 @@ private fun GarageLiveryStudio(
                                 priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
                                 accent = SignalEmerald,
                                 selected = draftConfig.cabin == cab,
+                                thumbnailRes = com.example.media.MediaLibrary.Parts.forCabin(cab).previewRes,
                                 onClick = { if (!isMoving) draftConfig = draftConfig.copy(cabin = cab) },
                             )
                         }
@@ -2021,6 +2189,7 @@ private fun GarageLiveryStudio(
                                 priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
                                 accent = HighwayAmber,
                                 selected = draftConfig.tank == tnk,
+                                thumbnailRes = com.example.media.MediaLibrary.Parts.forTank(tnk).previewRes,
                                 onClick = { if (!isMoving) draftConfig = draftConfig.copy(tank = tnk) },
                             )
                         }
@@ -2044,6 +2213,7 @@ private fun GarageLiveryStudio(
                                 priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
                                 accent = tir.rimAccent,
                                 selected = draftConfig.tire == tir,
+                                thumbnailRes = com.example.media.MediaLibrary.Parts.forTire(tir).previewRes,
                                 onClick = { if (!isMoving) draftConfig = draftConfig.copy(tire = tir) },
                             )
                         }
@@ -2079,6 +2249,7 @@ private fun GarageLiveryStudio(
                                     priceTag = if (normalizedDraftPlate == unit.displayPlate) "CURRENT" else "$450",
                                     accent = HighwayAmber,
                                     selected = true,
+                                    thumbnailRes = com.example.media.MediaLibrary.World.govCenter.imageRes,
                                     testTag = "workshop_plate_input",
                                     onClick = { if (!isMoving) showPlateDialog = true },
                                 )

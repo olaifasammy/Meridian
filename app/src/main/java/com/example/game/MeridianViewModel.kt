@@ -21,6 +21,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     private var floatIdCounter = 1L
     private var lastSavedHourBucket = -1
     private var unitCounter = 102
+    private var trailerCounter = 201
 
     private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<MeridianUiState> = _uiState.asStateFlow()
@@ -409,6 +410,17 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 else -> s.sfxEvent
             }
 
+            // Keep any hitched trailer's location synced with its tractor's current hub
+            val unitHubsById = updatedFleet.associate { it.id to it.currentHubCode }
+            val updatedTrailers = if (s.trailers.isEmpty()) {
+                s.trailers
+            } else {
+                s.trailers.map { tr ->
+                    val uHub = tr.hitchedToUnitId?.let { unitHubsById[it] }
+                    if (uHub != null && uHub != tr.currentHubCode) tr.copy(currentHubCode = uHub) else tr
+                }
+            }
+
             val nextState = s.copy(
                 gameDay = day,
                 gameHourFloat = hourFloat,
@@ -427,6 +439,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 totalDeliveries = deliveries,
                 onTimeDeliveries = onTimeCount,
                 fleet = updatedFleet,
+                trailers = updatedTrailers,
                 contracts = refreshedContracts,
                 storms = storms,
                 events = newEvents.take(20),
@@ -917,13 +930,23 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { s ->
             val unit = s.fleet.firstOrNull { it.id == unitId } ?: return@update s
             if (unit.status != UnitStatus.IDLE) return@update s
+            if (unit.mode == TransportMode.ROAD && unit.isBobtail) {
+                return@update s.copy(
+                    lastToast = "${unit.callsign} has no trailer hitched. Attach a trailer in Fleet → Workshop Bay.",
+                )
+            }
             val unitRig = unit.resolvedEquipment
             if (!unitRig.canHaul(contract.equipmentType)) {
                 return@update s.copy(
                     lastToast = "${unit.callsign} (${unitRig.shortLabel}) cannot haul ${contract.equipmentType.shortLabel}. Swap trailer in Garage.",
                 )
             }
-            val fuelCost = WorldCatalog.estimateFuelCost(unit, contract.distanceKm, s.dieselPrice, s.jetFuelPrice)
+            val effectiveDistKm = if (unit.mode == TransportMode.ROAD) {
+                RealRouteRepository.peekDistanceKm(contract.originCode, contract.destCode) ?: contract.distanceKm
+            } else {
+                contract.distanceKm
+            }
+            val fuelCost = WorldCatalog.estimateFuelCost(unit, effectiveDistKm, s.dieselPrice, s.jetFuelPrice)
             val originHub = WorldCatalog.hubsByCode[contract.originCode]
             val handling = originHub?.handlingFee ?: 400.0
             val upfrontCost = fuelCost + handling
@@ -944,7 +967,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                             productName = contract.productName,
                             handlingTag = contract.handlingTag,
                             payloadTons = contract.payloadTons,
-                            totalDistanceKm = contract.distanceKm,
+                            totalDistanceKm = effectiveDistKm,
                             traveledKm = 0.0,
                             payout = contract.basePayout,
                             urgentBonus = contract.urgentBonus,
@@ -980,6 +1003,48 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             )
             saveStore.save(updated)
             updated
+        }
+    }
+
+    /**
+     * Smoothly updates matching active ROAD assignments and contracts with real OSRM driving
+     * distances once fetched, keeping every moving truck at its exact progress ratio (zero jumps!).
+     */
+    fun syncAssignmentRealDistance(originCode: String, destCode: String, realKm: Double) {
+        if (realKm <= 10.0) return
+        _uiState.update { s ->
+            var changed = false
+            val matchesCorridor: (String, String) -> Boolean = { a, b ->
+                (a == originCode && b == destCode) || (a == destCode && b == originCode)
+            }
+            val updatedFleet = s.fleet.map { u ->
+                val asg = u.assignment
+                if (u.mode == TransportMode.ROAD && asg != null && matchesCorridor(asg.originCode, asg.destCode)) {
+                    if (kotlin.math.abs(asg.totalDistanceKm - realKm) > 1.5) {
+                        changed = true
+                        val ratio = asg.progress.toDouble().coerceIn(0.0, 1.0)
+                        u.copy(assignment = asg.copy(totalDistanceKm = realKm, traveledKm = realKm * ratio))
+                    } else u
+                } else u
+            }
+            val updatedContracts = s.contracts.map { c ->
+                if (c.mode == TransportMode.ROAD && matchesCorridor(c.originCode, c.destCode)) {
+                    if (kotlin.math.abs(c.distanceKm - realKm) > 1.5) {
+                        changed = true
+                        c.copy(distanceKm = realKm)
+                    } else c
+                } else c
+            }
+            val updatedRoutes = s.openedRoutes.map { r ->
+                if (r.mode == TransportMode.ROAD && matchesCorridor(r.originCode, r.destCode)) {
+                    if (kotlin.math.abs(r.distanceKm - realKm) > 1.5) {
+                        changed = true
+                        r.copy(distanceKm = realKm)
+                    } else r
+                } else r
+            }
+            if (!changed) return@update s
+            s.copy(fleet = updatedFleet, contracts = updatedContracts, openedRoutes = updatedRoutes)
         }
     }
 
@@ -1115,15 +1180,272 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 return@update s.copy(lastToast = "Must keep at least 1 vehicle in your company.")
             }
             val salePrice = unit.resaleValue.roundToInt().toDouble()
+            // Never lose a trailer when selling its tractor — detach & park it at the hub yard!
+            var detachedNote = ""
+            val updatedTrailers = if (unit.mode == TransportMode.ROAD && !unit.isBobtail) {
+                val existing = s.attachedTrailerFor(unitId)
+                if (existing != null) {
+                    detachedNote = " ${existing.code} parked at ${unit.currentHubCode} yard."
+                    s.trailers.map {
+                        if (it.id == existing.id) it.copy(hitchedToUnitId = null, currentHubCode = unit.currentHubCode) else it
+                    }
+                } else {
+                    val trId = trailerCounter++
+                    val trEq = unit.resolvedEquipment
+                    val trCode = "TRL-$trId"
+                    val trPrice = RealTrailerCatalog.specFor(trEq)?.trailerPrice ?: trEq.upfitCost
+                    detachedNote = " $trCode parked at ${unit.currentHubCode} yard."
+                    s.trailers + OwnedTrailer(
+                        id = "trl_${trId}_${System.currentTimeMillis() % 1000}",
+                        code = trCode,
+                        equipmentType = trEq,
+                        currentHubCode = unit.currentHubCode,
+                        conditionPct = 92.0,
+                        purchasePrice = trPrice,
+                        hitchedToUnitId = null,
+                    )
+                }
+            } else s.trailers
+
             val next = s.copy(
                 cash = s.cash + salePrice,
                 fleet = s.fleet.filterNot { it.id == unitId },
+                trailers = updatedTrailers,
                 selectedUnitId = null,
                 gpsInspectorUnitId = if (s.gpsInspectorUnitId == unitId) null else s.gpsInspectorUnitId,
-                lastToast = "Sold ${unit.callsign} for $${formatCompact(salePrice)}.",
+                lastToast = "Sold ${unit.callsign} for $${formatCompact(salePrice)}.$detachedNote",
             )
             saveStore.save(next)
             next
+        }
+    }
+
+    /** Buy a standalone semi-trailer (no tractor required) and park it in an owned hub's Trailer Yard. */
+    fun buyTrailer(
+        equipmentType: EquipmentType,
+        deliveryHubCode: String,
+        financeHalf: Boolean = false,
+    ) {
+        _uiState.update { s ->
+            if (equipmentType.mode != TransportMode.ROAD) {
+                return@update s.copy(lastToast = "Standalone trailers are currently for the Road division.")
+            }
+            val safeHubCode = deliveryHubCode.takeIf { it in s.unlockedHubCodes }
+                ?: s.hqHubCode.takeIf { it in s.unlockedHubCodes }
+                ?: s.unlockedHubCodes.firstOrNull()
+                ?: "RTM"
+            val spec = RealTrailerCatalog.specFor(equipmentType)
+            val totalPrice = spec?.trailerPrice ?: equipmentType.upfitCost
+            val downPayment = if (financeHalf) (totalPrice * 0.5).roundToInt().toDouble() else totalPrice
+            val financedAmount = if (financeHalf) totalPrice - downPayment else 0.0
+            if (s.cash < downPayment) {
+                return@update s.copy(
+                    lastToast = "Need $${formatCompact(downPayment)} to buy ${equipmentType.shortLabel} trailer.",
+                )
+            }
+            if (financeHalf && s.loanDebt + financedAmount > s.creditLimit) {
+                return@update s.copy(
+                    lastToast = "Credit limit too low for $${formatCompact(financedAmount)} trailer financing.",
+                )
+            }
+            val trNum = trailerCounter++
+            val newTrailer = OwnedTrailer(
+                id = "trl_${trNum}_${System.currentTimeMillis() % 1000}",
+                code = "TRL-$trNum",
+                equipmentType = equipmentType,
+                currentHubCode = safeHubCode,
+                conditionPct = 100.0,
+                purchasePrice = totalPrice,
+                hitchedToUnitId = null,
+            )
+            val hubLabel = WorldCatalog.hubsByCode[safeHubCode]?.let { "${it.name} (${it.code})" } ?: safeHubCode
+            val ownedModes = s.fleet.map { it.mode }.toSet().ifEmpty { setOf(TransportMode.ROAD) }
+            val ownedEq = s.fleet.map { it.resolvedEquipment }.toSet() + equipmentType
+            val freshContract = WorldCatalog.generateContract(
+                idCounter = contractIdCounter++,
+                unlockedHubs = s.unlockedHubCodes,
+                ownedModes = ownedModes,
+                dieselPrice = s.dieselPrice,
+                jetFuelPrice = s.jetFuelPrice,
+                preferredMode = TransportMode.ROAD,
+                openedRoutes = s.openedRoutes,
+                ownedEquipment = ownedEq,
+            )
+            val updated = s.copy(
+                cash = s.cash - downPayment,
+                loanDebt = s.loanDebt + financedAmount,
+                trailers = s.trailers + newTrailer,
+                contracts = listOf(freshContract) + s.contracts,
+                events = (listOf(
+                    GameEvent(
+                        id = eventIdCounter++,
+                        day = s.gameDay,
+                        hour = s.gameHourFloat.toInt(),
+                        title = "Trailer Purchased: ${newTrailer.code}",
+                        detail = "${equipmentType.displayName} parked at $hubLabel yard (-$${formatCompact(downPayment)}).",
+                        severity = EventSeverity.INFO,
+                    ),
+                ) + s.events).take(20),
+                sfxEvent = GameSfx.AIR_BRAKE_DISPATCH to System.nanoTime(),
+                lastToast = "${newTrailer.code} (${equipmentType.shortLabel}) delivered to $safeHubCode yard!",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    /** Detach a truck's current trailer into the hub's Trailer Yard so the tractor runs bobtail. */
+    fun detachTrailer(unitId: String) {
+        _uiState.update { s ->
+            val unit = s.fleet.firstOrNull { it.id == unitId } ?: return@update s
+            if (unit.mode != TransportMode.ROAD) return@update s
+            if (unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED) {
+                return@update s.copy(lastToast = "Cannot detach trailer while ${unit.callsign} is hauling.")
+            }
+            if (unit.isBobtail) {
+                return@update s.copy(lastToast = "${unit.callsign} is already running bobtail.")
+            }
+            val existing = s.attachedTrailerFor(unitId)
+            val detachedCode: String
+            val updatedTrailers = if (existing != null) {
+                detachedCode = existing.code
+                s.trailers.map {
+                    if (it.id == existing.id) it.copy(hitchedToUnitId = null, currentHubCode = unit.currentHubCode) else it
+                }
+            } else {
+                // Materialize legacy unit's trailer cleanly into the Trailer Yard so nothing is lost
+                val trNum = trailerCounter++
+                detachedCode = "TRL-$trNum"
+                val trEq = unit.resolvedEquipment
+                val trPrice = RealTrailerCatalog.specFor(trEq)?.trailerPrice ?: trEq.upfitCost
+                s.trailers + OwnedTrailer(
+                    id = "trl_${trNum}_${System.currentTimeMillis() % 1000}",
+                    code = detachedCode,
+                    equipmentType = trEq,
+                    currentHubCode = unit.currentHubCode,
+                    conditionPct = 95.0,
+                    purchasePrice = trPrice,
+                    hitchedToUnitId = null,
+                )
+            }
+            val updatedFleet = s.fleet.map {
+                if (it.id == unitId) it.copy(isBobtail = true) else it
+            }
+            val updated = s.copy(
+                fleet = updatedFleet,
+                trailers = updatedTrailers,
+                sfxEvent = GameSfx.AIR_BRAKE_DISPATCH to System.nanoTime(),
+                lastToast = "Detached $detachedCode at ${unit.currentHubCode} yard. ${unit.callsign} is now bobtail.",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    /** Hitch a spare owned trailer from the Trailer Yard onto an idle road tractor. */
+    fun attachTrailer(unitId: String, trailerId: String) {
+        _uiState.update { s ->
+            val unit = s.fleet.firstOrNull { it.id == unitId } ?: return@update s
+            val trailer = s.trailers.firstOrNull { it.id == trailerId } ?: return@update s
+            if (unit.mode != TransportMode.ROAD) return@update s
+            if (unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED) {
+                return@update s.copy(lastToast = "Wait until ${unit.callsign} finishes its haul before hitching.")
+            }
+            if (trailer.hitchedToUnitId != null && trailer.hitchedToUnitId != unitId) {
+                return@update s.copy(lastToast = "${trailer.code} is currently hitched to another truck.")
+            }
+            val transferFee = if (trailer.currentHubCode != unit.currentHubCode) {
+                val distKm = WorldCatalog.distanceKm(trailer.currentHubCode, unit.currentHubCode)
+                (distKm * 0.75).roundToInt().toDouble().coerceIn(350.0, 2_500.0)
+            } else 0.0
+            if (s.cash < transferFee) {
+                return@update s.copy(
+                    lastToast = "Need $${formatCompact(transferFee)} to reposition ${trailer.code} to ${unit.currentHubCode}.",
+                )
+            }
+
+            // Safely park the truck's previous trailer (if any) at its current hub
+            var nextTrailers = s.trailers
+            if (!unit.isBobtail) {
+                val prev = s.attachedTrailerFor(unitId)
+                if (prev != null && prev.id != trailerId) {
+                    nextTrailers = nextTrailers.map {
+                        if (it.id == prev.id) it.copy(hitchedToUnitId = null, currentHubCode = unit.currentHubCode) else it
+                    }
+                } else if (prev == null) {
+                    val trNum = trailerCounter++
+                    val prevEq = unit.resolvedEquipment
+                    nextTrailers = nextTrailers + OwnedTrailer(
+                        id = "trl_${trNum}_${System.currentTimeMillis() % 1000}",
+                        code = "TRL-$trNum",
+                        equipmentType = prevEq,
+                        currentHubCode = unit.currentHubCode,
+                        conditionPct = 95.0,
+                        purchasePrice = RealTrailerCatalog.specFor(prevEq)?.trailerPrice ?: prevEq.upfitCost,
+                        hitchedToUnitId = null,
+                    )
+                }
+            }
+            nextTrailers = nextTrailers.map {
+                if (it.id == trailerId) it.copy(hitchedToUnitId = unitId, currentHubCode = unit.currentHubCode) else it
+            }
+
+            val tpl = WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }
+            val nextCfg = TruckBuildConfig(
+                equipmentType = trailer.equipmentType,
+                chassis = unit.chassis,
+                engine = unit.engine,
+                cabin = unit.cabin,
+                tank = unit.tank,
+                tire = unit.tire,
+                liveryIndex = unit.liveryIndex,
+                plateNumber = unit.plateNumber,
+            )
+            val specs = tpl?.let { VehiclePhysics.compute(it, nextCfg) }
+            val updatedFleet = s.fleet.map {
+                if (it.id == unitId) {
+                    it.copy(
+                        isBobtail = false,
+                        cargoConfig = trailer.equipmentType.name,
+                        payloadTons = specs?.payloadTons ?: it.payloadTons,
+                        cruiseSpeedKmh = specs?.cruiseSpeedKmh ?: it.cruiseSpeedKmh,
+                        fuelBurnPerKm = specs?.fuelBurnPerKm ?: it.fuelBurnPerKm,
+                        maxRangeKm = specs?.maxRangeKm ?: it.maxRangeKm,
+                        upkeepPerHour = specs?.upkeepPerHour ?: it.upkeepPerHour,
+                    )
+                } else it
+            }
+
+            val feeNote = if (transferFee > 0.0) " (move -$${formatCompact(transferFee)})" else " (FREE)"
+            val updated = s.copy(
+                cash = s.cash - transferFee,
+                totalMaintenanceExpense = s.totalMaintenanceExpense + transferFee,
+                fleet = updatedFleet,
+                trailers = nextTrailers,
+                sfxEvent = GameSfx.WRENCH_INSTALL to System.nanoTime(),
+                lastToast = "Hitched ${trailer.code} (${trailer.equipmentType.shortLabel}) to ${unit.callsign}$feeNote.",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    /** Sell a spare (unhitched) trailer from the Trailer Yard. */
+    fun sellTrailer(trailerId: String) {
+        _uiState.update { s ->
+            val trailer = s.trailers.firstOrNull { it.id == trailerId } ?: return@update s
+            if (trailer.hitchedToUnitId != null) {
+                return@update s.copy(lastToast = "Detach ${trailer.code} from its truck before selling.")
+            }
+            val salePrice = trailer.resaleValue.roundToInt().toDouble()
+            val updated = s.copy(
+                cash = s.cash + salePrice,
+                trailers = s.trailers.filterNot { it.id == trailerId },
+                sfxEvent = GameSfx.CASH_EARNED to System.nanoTime(),
+                lastToast = "Sold ${trailer.code} (${trailer.equipmentType.shortLabel}) for $${formatCompact(salePrice)}.",
+            )
+            saveStore.save(updated)
+            updated
         }
     }
 
@@ -1175,11 +1497,13 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val nextRange = computed?.maxRangeKm ?: unit.maxRangeKm
             val nextUpkeep = computed?.upkeepPerHour ?: unit.upkeepPerHour
 
+            val changingTrailer = unit.mode == TransportMode.ROAD && safeEq != currentEq
             val updatedFleet = s.fleet.map {
                 if (it.id == unitId) {
                     it.copy(
                         liveryIndex = config.liveryIndex.coerceIn(0, 4),
                         cargoConfig = safeEq.name,
+                        isBobtail = if (changingTrailer) false else it.isBobtail,
                         payloadTons = nextPayload,
                         cruiseSpeedKmh = nextSpeed,
                         fuelBurnPerKm = nextBurn,
@@ -1195,6 +1519,25 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     )
                 } else it
             }
+
+            val updatedTrailers = if (changingTrailer) {
+                val parked = s.trailers.map { tr ->
+                    if (tr.hitchedToUnitId == unitId) {
+                        tr.copy(hitchedToUnitId = null, currentHubCode = unit.currentHubCode)
+                    } else tr
+                }
+                val trNum = trailerCounter++
+                val newTrailer = OwnedTrailer(
+                    id = "trl_${trNum}_${System.currentTimeMillis() % 1000}",
+                    code = "TRL-$trNum",
+                    equipmentType = safeEq,
+                    currentHubCode = unit.currentHubCode,
+                    conditionPct = 100.0,
+                    purchasePrice = RealTrailerCatalog.specFor(safeEq)?.trailerPrice ?: safeEq.upfitCost,
+                    hitchedToUnitId = unitId,
+                )
+                parked + newTrailer
+            } else s.trailers
 
             val updatedContracts = if (safeEq != currentEq) {
                 val ownedModes = updatedFleet.map { it.mode }.toSet()
@@ -1221,6 +1564,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 cash = s.cash - totalCost,
                 totalMaintenanceExpense = s.totalMaintenanceExpense + totalCost,
                 fleet = updatedFleet,
+                trailers = updatedTrailers,
                 contracts = updatedContracts,
                 events = if (totalCost > 0.0) {
                     (listOf(
@@ -1366,6 +1710,19 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 isGovRegistered = false,
             )
             val newFleet = s.fleet + newUnit
+            val nextTrailers = if (template.mode == TransportMode.ROAD) {
+                val trNum = trailerCounter++
+                val trPrice = RealTrailerCatalog.specFor(safeEquipment)?.trailerPrice ?: safeEquipment.upfitCost
+                s.trailers + OwnedTrailer(
+                    id = "trl_${trNum}_${System.currentTimeMillis() % 1000}",
+                    code = "TRL-$trNum",
+                    equipmentType = safeEquipment,
+                    currentHubCode = safeHubCode,
+                    conditionPct = 100.0,
+                    purchasePrice = trPrice,
+                    hitchedToUnitId = newUnit.id,
+                )
+            } else s.trailers
             val ownedModes = newFleet.map { it.mode }.toSet()
             val ownedEquipment = newFleet.map { it.resolvedEquipment }.toSet()
             // Inject a matching contract immediately so player can dispatch right away from delivery hub
@@ -1395,6 +1752,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 loanDebt = s.loanDebt + financedAmount,
                 activeDivision = template.mode,
                 fleet = newFleet,
+                trailers = nextTrailers,
                 contracts = listOf(freshContract) + s.contracts,
                 showShopSheet = false,
                 selectedManufacturerId = null,
@@ -1546,9 +1904,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         const val DISPATCH_REFRESH_FEE = 500.0
 
         fun starterWizardPrice(template: FleetTemplate): Double = when (template.mode) {
-            TransportMode.ROAD -> template.purchasePrice
-            TransportMode.SEA -> (template.purchasePrice * 0.50).roundToInt().toDouble() // 50% Maritime Launch Subsidy
-            TransportMode.AIR -> (template.purchasePrice * 0.30).roundToInt().toDouble() // 70% Aviation Launch Subsidy
+            TransportMode.ROAD -> (template.purchasePrice * 0.55).roundToInt().toDouble() // 45% Founder Launch Subsidy
+            TransportMode.SEA -> (template.purchasePrice * 0.28).roundToInt().toDouble() // 72% Maritime Launch Subsidy
+            TransportMode.AIR -> (template.purchasePrice * 0.16).roundToInt().toDouble() // 84% Aviation Launch Subsidy
         }
     }
 }

@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
 import com.example.audio.MeridianAudioManager
 import com.example.game.FleetUnit
+import com.example.game.RealRouteRepository
 import com.example.game.TransportMode
 import com.example.game.UnitStatus
 import com.example.game.WorldCatalog
@@ -134,14 +136,19 @@ fun VehicleGpsInspector(
     val destHub = asg?.let { WorldCatalog.hubsByCode[it.destCode] }
     val parkedHub = WorldCatalog.hubsByCode[unit.currentHubCode]
 
+    val routeVer by RealRouteRepository.version.collectAsState()
     val liveLat: Double
     val liveLon: Double
     val headingDeg: Int
     if (asg != null && originHub != null && destHub != null) {
         val p = asg.progress.toDouble()
-        liveLat = originHub.lat + (destHub.lat - originHub.lat) * p
-        liveLon = originHub.lon + (destHub.lon - originHub.lon) * p
-        headingDeg = computeBearingDeg(originHub.lat, originHub.lon, destHub.lat, destHub.lon)
+        val route = remember(originHub.code, destHub.code, unit.mode, routeVer) {
+            RealRouteRepository.getRoute(originHub, destHub, unit.mode)
+        }
+        val gp = route.sampleAt(p)
+        liveLat = gp.lat
+        liveLon = gp.lon
+        headingDeg = route.sampleBearingDeg(p).toInt()
     } else {
         liveLat = parkedHub?.lat ?: 51.9
         liveLon = parkedHub?.lon ?: 4.5
@@ -385,8 +392,152 @@ fun VehicleGpsInspector(
                 } else {
                     String.format(Locale.US, "%.1fh", etaHours)
                 }
+                val unitTpl = remember(unit.templateId) {
+                    WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }
+                }
+                val headSprite = remember(unitTpl?.manufacturerId, unit.mode) {
+                    if (unit.mode == TransportMode.ROAD) {
+                        com.example.media.RigSpriteLibrary.resolveHead(unitTpl?.manufacturerId)
+                    } else null
+                }
+                val trailerSprite = remember(asg.equipmentType, unit.mode) {
+                    if (unit.mode == TransportMode.ROAD) {
+                        com.example.media.RigSpriteLibrary.resolveTrailer(asg.equipmentType)
+                    } else null
+                }
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val cargoAsset = remember(asg.cargo) { MediaLibrary.Cargo.resolve(asg.cargo) }
+                    // Compact Photorealistic Job Preview Header Banner on top of job details
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, unit.mode.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    ) {
+                        // Atmospheric cargo photograph right behind the dispatch row
+                        MeridianAsyncImage(
+                            modelRes = cargoAsset.bannerRes,
+                            contentDescription = cargoAsset.label,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .matchParentSize()
+                                .alpha(0.32f),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0.0f to Color(0xD807111F),
+                                        0.55f to Color(0xB80A1628),
+                                        1.0f to Color(0x8807111F),
+                                    ),
+                                )
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                        Box(
+                            modifier = Modifier
+                                .width(114.dp)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF040912))
+                                .border(1.dp, HairlineBorder, RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            if (headSprite != null && trailerSprite != null) {
+                                // Live mini layered tractor + hitched trailer thumbnail
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    MeridianAsyncImage(
+                                        modelRes = trailerSprite.drawableRes,
+                                        contentDescription = asg.equipmentType.displayName,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .weight(0.68f)
+                                            .height(34.dp),
+                                    )
+                                    MeridianAsyncImage(
+                                        modelRes = headSprite.drawableRes,
+                                        contentDescription = unit.modelName,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .weight(0.36f)
+                                            .height(36.dp),
+                                    )
+                                }
+                            } else {
+                                MeridianAsyncImage(
+                                    modelRes = MediaLibrary.Trucks.studioDrawable(unitTpl?.manufacturerId, unit.mode),
+                                    contentDescription = unit.modelName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.0f to Color.Transparent,
+                                            1.0f to Color(0xCC040912),
+                                        ),
+                                    )
+                                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = asg.equipmentType.shortLabel,
+                                    style = MonoSmall.copy(
+                                        color = asg.equipmentType.accent,
+                                        fontSize = 7.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "ACTIVE DISPATCH",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = unit.mode.accent,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.8.sp,
+                                ),
+                            )
+                            Text(
+                                text = asg.displayProduct,
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = InkWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${String.format(Locale.US, "%.0f", asg.payloadTons)} t  •  ${asg.equipmentType.displayName}",
+                                style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

@@ -14,18 +14,24 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Seamless polyphonic procedural Music Loop synthesizer via Android AudioTrack.
- * Plays 4 distinct 8-bar loopable background tracks with warm electric piano chords,
- * deep basslines, melodic arpeggios, and gentle lo-fi brushed rhythm.
+ * Seamless polyphonic procedural Music Playlist synthesizer via Android AudioTrack.
+ * Plays 4 distinct background songs continuously — when one track completes its 4-phrase
+ * arrangement (~40-52s), it smoothly crossfades straight into the next song in order
+ * and notifies [onTrackAdvanced] so the UI stays synchronized.
  */
 class MeridianMusicPlayer {
     private val sampleRate = 22050
     private val scope = CoroutineScope(Dispatchers.Default)
     private var playJob: Job? = null
+
+    @Volatile
     private var currentTrack: MusicTrack? = null
 
     @Volatile
     var duckFactor: Float = 1.0f
+
+    @Volatile
+    var onTrackAdvanced: ((MusicTrack) -> Unit)? = null
 
     fun start(track: MusicTrack) {
         if (currentTrack == track && playJob?.isActive == true) return
@@ -58,26 +64,56 @@ class MeridianMusicPlayer {
                     .build()
             }.getOrNull() ?: return@launch
 
-            val chords = chordProgressionFor(track)
-            val secPerBeat = 60.0 / track.bpm
-            val barDuration = secPerBeat * 4.0
-            val loopDuration = barDuration * chords.size
+            var activeTrack = track
             val buffer = ShortArray(1024)
-            var tLoop = 0.0
             val tStep = 1.0 / sampleRate
             var noiseLp = 0.0
+
+            // Each song plays 4 passes of its 4-bar chord progression (16 bars total)
+            val phrasesPerSong = 4
+            val fadeSec = 0.65
+
+            fun computeSongTiming(t: MusicTrack): Triple<List<DoubleArray>, Double, Double> {
+                val c = chordProgressionFor(t)
+                val spb = 60.0 / t.bpm
+                return Triple(c, spb, spb * 4.0)
+            }
+
+            var (chords, secPerBeat, barDuration) = computeSongTiming(activeTrack)
+            var phraseDuration = barDuration * chords.size
+            var songDuration = phraseDuration * phrasesPerSong
+            var tSong = 0.0
 
             runCatching {
                 audioTrack.play()
                 while (isActive) {
                     for (i in buffer.indices) {
-                        tLoop += tStep
-                        if (tLoop >= loopDuration) tLoop -= loopDuration
+                        tSong += tStep
+                        if (tSong >= songDuration) {
+                            tSong = 0.0
+                            val entries = MusicTrack.entries
+                            activeTrack = entries[(activeTrack.ordinal + 1) % entries.size]
+                            currentTrack = activeTrack
+                            val timing = computeSongTiming(activeTrack)
+                            chords = timing.first
+                            secPerBeat = timing.second
+                            barDuration = timing.third
+                            phraseDuration = barDuration * chords.size
+                            songDuration = phraseDuration * phrasesPerSong
+                            val callback = onTrackAdvanced
+                            if (callback != null) {
+                                scope.launch(Dispatchers.Main.immediate) {
+                                    callback(activeTrack)
+                                }
+                            }
+                        }
 
-                        val barIdx = ((tLoop / barDuration).toInt()).coerceIn(0, chords.lastIndex)
-                        val barT = tLoop - barIdx * barDuration
+                        val phraseIdx = (tSong / phraseDuration).toInt().coerceIn(0, phrasesPerSong - 1)
+                        val tPhrase = tSong - phraseIdx * phraseDuration
+                        val barIdx = (tPhrase / barDuration).toInt().coerceIn(0, chords.lastIndex)
+                        val barT = tPhrase - barIdx * barDuration
                         val beatPos = barT / secPerBeat // 0..4
-                        val stepIdx = ((beatPos * 2.0).toInt()).coerceIn(0, 7) // 8th notes
+                        val stepIdx = (beatPos * 2.0).toInt().coerceIn(0, 7) // 8th notes
                         val stepT = (beatPos * 2.0 - stepIdx) * (secPerBeat * 0.5)
 
                         val chord = chords[barIdx]
@@ -86,7 +122,6 @@ class MeridianMusicPlayer {
                         var chordVoice = 0.0
                         for (idx in 1 until chord.size) {
                             val freq = chord[idx]
-                            // Warm electric-piano FM shimmer
                             chordVoice += sin(2.0 * PI * freq * barT) * 0.24 +
                                 sin(2.0 * PI * (freq * 2.0) * barT) * 0.05 * exp(-barT * 1.4)
                         }
@@ -98,32 +133,39 @@ class MeridianMusicPlayer {
                         val bassVoice = (sin(2.0 * PI * bassFreq * bassT) * 0.35 +
                             sin(2.0 * PI * bassFreq * 2.0 * bassT) * 0.08) * bassEnv
 
-                        // Plucky melodic arpeggio across 8th notes
-                        val arpNote = chord[1 + (stepIdx % (chord.size - 1))] * if (stepIdx >= 4) 2.0 else 1.0
+                        // Evolving melodic arpeggio across the 4 phrases so every song feels alive
+                        val octaveLift = if (phraseIdx == 2 && stepIdx >= 2) 2.0 else if (stepIdx >= 4) 2.0 else 1.0
+                        val arpGain = when (phraseIdx) {
+                            0 -> 0.72
+                            1 -> 1.00
+                            2 -> 1.15
+                            else -> 0.80
+                        }
+                        val arpNote = chord[1 + (stepIdx % (chord.size - 1))] * octaveLift
                         val arpEnv = (1.0 - exp(-stepT * 80.0)) * exp(-stepT * 5.2)
-                        val arpVoice = sin(2.0 * PI * arpNote * stepT) * arpEnv * when (track) {
+                        val arpVoice = sin(2.0 * PI * arpNote * stepT) * arpEnv * arpGain * when (activeTrack) {
                             MusicTrack.EURO_EXPRESS -> 0.16
                             MusicTrack.HORIZON_CRUISE -> 0.12
                             MusicTrack.OCEAN_PASSAGE -> 0.09
                             MusicTrack.NIGHT_SHIFT -> 0.11
                         }
 
-                        // Soft brushed rhythm / lo-fi pulse
+                        // Soft brushed rhythm / lo-fi pulse (drops gently in intro & outro)
                         val white = Random.nextDouble(-1.0, 1.0)
                         noiseLp += (white - noiseLp) * 0.22
-                        val perc = if (track != MusicTrack.OCEAN_PASSAGE && (stepIdx % 2 == 1)) {
+                        val perc = if (activeTrack != MusicTrack.OCEAN_PASSAGE && phraseIdx in 1..2 && (stepIdx % 2 == 1)) {
                             (white - noiseLp * 0.6) * exp(-stepT * 42.0) * 0.055
                         } else 0.0
 
-                        // Seamless fade at loop edges
-                        val loopEdge = when {
-                            tLoop < 0.03 -> tLoop / 0.03
-                            tLoop > loopDuration - 0.03 -> (loopDuration - tLoop) / 0.03
+                        // Smooth fade-in and fade-out transitions between songs
+                        val songEdge = when {
+                            tSong < fadeSec -> tSong / fadeSec
+                            tSong > songDuration - fadeSec -> (songDuration - tSong) / fadeSec
                             else -> 1.0
                         }
 
                         val mix = (chordVoice * padEnv * 0.42 + bassVoice + arpVoice + perc) *
-                            0.36 * duckFactor.toDouble() * loopEdge
+                            0.36 * duckFactor.toDouble() * songEdge
                         buffer[i] = (mix.coerceIn(-0.92, 0.92) * Short.MAX_VALUE).toInt().toShort()
                     }
                     audioTrack.write(buffer, 0, buffer.size)

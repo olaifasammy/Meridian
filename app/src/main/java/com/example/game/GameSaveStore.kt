@@ -58,6 +58,21 @@ class GameSaveStore(context: Context) {
             put("fleet", JSONArray().apply {
                 state.fleet.forEach { put(encodeUnit(it)) }
             })
+            put("trailers", JSONArray().apply {
+                state.trailers.forEach { tr ->
+                    put(JSONObject().apply {
+                        put("id", tr.id)
+                        put("code", tr.code)
+                        put("eq", tr.equipmentType.name)
+                        put("hub", tr.currentHubCode)
+                        put("cond", tr.conditionPct)
+                        put("pp", tr.purchasePrice)
+                        if (tr.hitchedToUnitId != null) {
+                            put("hitched", tr.hitchedToUnitId)
+                        }
+                    })
+                }
+            })
             put("nwHist", JSONArray(state.netWorthHistory.takeLast(24).map { it.toDouble() }))
             put("sound", state.soundEnabled)
             put("musicOn", state.musicEnabled)
@@ -88,6 +103,28 @@ class GameSaveStore(context: Context) {
                 }
             }
             if (fleet.isEmpty()) return null
+            val trailers = mutableListOf<OwnedTrailer>()
+            val trailersArr = root.optJSONArray("trailers")
+            if (trailersArr != null) {
+                for (i in 0 until trailersArr.length()) {
+                    val to = trailersArr.getJSONObject(i)
+                    runCatching {
+                        val eq = EquipmentType.valueOf(to.getString("eq"))
+                        val hub = to.optString("hub", hqFallback(root)).takeIf { it in WorldCatalog.hubsByCode } ?: hqFallback(root)
+                        trailers.add(
+                            OwnedTrailer(
+                                id = to.getString("id"),
+                                code = to.optString("code", "TRL-${i + 100}"),
+                                equipmentType = eq,
+                                currentHubCode = hub,
+                                conditionPct = to.optDouble("cond", 100.0),
+                                purchasePrice = to.optDouble("pp", eq.upfitCost),
+                                hitchedToUnitId = to.optString("hitched", "").ifBlank { null },
+                            ),
+                        )
+                    }
+                }
+            }
             val nwHist = mutableListOf<Float>()
             val nwArr = root.optJSONArray("nwHist")
             if (nwArr != null) {
@@ -160,6 +197,7 @@ class GameSaveStore(context: Context) {
                 hubLevels = hubLevels,
                 openedRoutes = routes,
                 fleet = fleet,
+                trailers = trailers,
                 netWorthHistory = if (nwHist.isEmpty()) listOf(148500f, 148500f) else nwHist,
                 soundEnabled = root.optBoolean("sound", true),
                 musicEnabled = root.optBoolean("musicOn", true),
@@ -209,6 +247,7 @@ class GameSaveStore(context: Context) {
         put("rng", u.maxRangeKm)
         put("plt", u.plateNumber)
         put("greg", u.isGovRegistered)
+        put("bob", u.isBobtail)
         u.assignment?.let { a ->
             put("asg", JSONObject().apply {
                 put("cid", a.contractId)
@@ -294,8 +333,12 @@ class GameSaveStore(context: Context) {
             maxRangeKm = o.optInt("rng", 2400),
             plateNumber = o.optString("plt", ""),
             isGovRegistered = o.optBoolean("greg", false),
+            isBobtail = o.optBoolean("bob", false),
         )
     }
+
+    private fun hqFallback(root: JSONObject): String =
+        root.optString("hq", "RTM").takeIf { it in WorldCatalog.hubsByCode } ?: "RTM"
 
     private companion object {
         const val KEY_SAVE = "state_json"

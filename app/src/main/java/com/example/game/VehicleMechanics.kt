@@ -49,7 +49,7 @@ enum class ChassisConfig(
         fuelFactor = 1.01,
         wearFactor = 0.93,
         tractionRating = 84,
-        cost = 9_500.0,
+        cost = 18_500.0,
         accent = MaritimeCyan,
         engineeringNote = "Liftable pusher axle handles 44t intermodal & heavy reefer loads while sparing rear tire scrub.",
     ),
@@ -63,7 +63,7 @@ enum class ChassisConfig(
         fuelFactor = 1.09,
         wearFactor = 0.85,
         tractionRating = 95,
-        cost = 18_500.0,
+        cost = 36_000.0,
         accent = HighwayAmber,
         engineeringNote = "Dual-drive tandem bogie delivers mountain grade traction and high structural longevity.",
     ),
@@ -77,7 +77,7 @@ enum class ChassisConfig(
         fuelFactor = 1.18,
         wearFactor = 0.77,
         tractionRating = 99,
-        cost = 29_500.0,
+        cost = 58_000.0,
         accent = Color(0xFFFF7043),
         engineeringNote = "Quad-axle reinforced ballast frame certified for lowboy turbines, excavators & 60t+ charters.",
     ),
@@ -122,7 +122,7 @@ enum class EngineOption(
         speedBonusKmh = 1.5,
         fuelFactor = 0.85,
         wearFactor = 0.91,
-        cost = 6_800.0,
+        cost = 13_500.0,
         euroStandard = "Euro 6 Turbo-Compound",
         engineeringNote = "Exhaust energy recovery turbine boosts low-RPM torque while achieving industry-best fuel economy.",
     ),
@@ -135,7 +135,7 @@ enum class EngineOption(
         speedBonusKmh = 2.0,
         fuelFactor = 0.91,
         wearFactor = 0.92,
-        cost = 8_200.0,
+        cost = 16_000.0,
         euroStandard = "Euro 6e",
         engineeringNote = "Lightweight German long-haul six with crisp Predictive Cruise response and low maintenance drag.",
     ),
@@ -148,7 +148,7 @@ enum class EngineOption(
         speedBonusKmh = 3.0,
         fuelFactor = 0.92,
         wearFactor = 0.93,
-        cost = 9_400.0,
+        cost = 18_500.0,
         euroStandard = "Euro 6e",
         engineeringNote = "Asymmetric twin-scroll turbo delivers rapid motorway acceleration for tight reefer SLAs.",
     ),
@@ -161,7 +161,7 @@ enum class EngineOption(
         speedBonusKmh = 4.0,
         fuelFactor = 0.90,
         wearFactor = 0.89,
-        cost = 12_500.0,
+        cost = 24_500.0,
         euroStandard = "Euro 6 Super",
         engineeringNote = "Dual-overhead-camshaft Swedish powerhouse delivering 50%+ thermal efficiency at high cruise speeds.",
     ),
@@ -174,7 +174,7 @@ enum class EngineOption(
         speedBonusKmh = 5.5,
         fuelFactor = 1.06,
         wearFactor = 0.89,
-        cost = 18_000.0,
+        cost = 34_500.0,
         euroStandard = "Euro 6d Heavy",
         engineeringNote = "Big-bore 15.2L torque monster engineered to haul 25.25m doubles & heavy steel up Alpine grades.",
     ),
@@ -187,7 +187,7 @@ enum class EngineOption(
         speedBonusKmh = 7.0,
         fuelFactor = 1.14,
         wearFactor = 0.88,
-        cost = 24_500.0,
+        cost = 47_500.0,
         euroStandard = "Euro 6 Heavy",
         engineeringNote = "16.1L heavy haul benchmark pulling 44t+ payloads at full highway pace without losing momentum.",
     ),
@@ -200,7 +200,7 @@ enum class EngineOption(
         speedBonusKmh = 8.5,
         fuelFactor = 1.18,
         wearFactor = 0.85,
-        cost = 29_500.0,
+        cost = 56_000.0,
         euroStandard = "Euro 6 V8 Flagship",
         engineeringNote = "Europe's most powerful production V8—unrivaled 3,700 Nm pulling force for oversize lowboys & express runs.",
     );
@@ -246,7 +246,7 @@ enum class CabinOption(
         fatigueFactor = 1.00,
         sleeperBunks = 1,
         roofHeightRatio = 0.86f,
-        cost = 3_900.0,
+        cost = 7_800.0,
         engineeringNote = "Single-bunk sleeper with standard roof spoiler for multi-day domestic routes.",
     ),
     CAB_HIGHLINE(
@@ -256,7 +256,7 @@ enum class CabinOption(
         fatigueFactor = 0.84,
         sleeperBunks = 2,
         roofHeightRatio = 1.00f,
-        cost = 9_200.0,
+        cost = 17_800.0,
         engineeringNote = "Wind-tunnel roof deflector slices aerodynamic drag by 6% and eases crew fatigue by 16%.",
     ),
     CAB_XXL_COMMANDER(
@@ -266,7 +266,7 @@ enum class CabinOption(
         fatigueFactor = 0.72,
         sleeperBunks = 2,
         roofHeightRatio = 1.08f,
-        cost = 15_400.0,
+        cost = 29_500.0,
         engineeringNote = "Extended flat-floor cabin with pneumatic seat isolation; slashes driver fatigue by 28%.",
     ),
 }
@@ -298,7 +298,7 @@ enum class TankOption(
         liters = 1000,
         weightPenaltyTons = 0.4,
         visualLengthRatio = 0.76f,
-        cost = 4_400.0,
+        cost = 8_600.0,
         engineeringNote = "Twin side saddle tanks built for seamless cross-border corridors (~3,000 km range).",
     ),
     TANK_1450(
@@ -307,7 +307,7 @@ enum class TankOption(
         liters = 1450,
         weightPenaltyTons = 0.8,
         visualLengthRatio = 1.00f,
-        cost = 7_900.0,
+        cost = 15_200.0,
         engineeringNote = "Maximum European transcontinental reserve (~4,200+ km range) with minimal refueling downtime.",
     ),
 }
@@ -344,7 +344,7 @@ enum class TireOption(
         gripSafetyFactor = 0.98,
         wearFactor = 1.04,
         speedDeltaKmh = 1.5,
-        cost = 3_200.0,
+        cost = 6_400.0,
         rimAccent = SignalEmerald,
         engineeringNote = "Ultra-low rolling resistance compound cuts diesel burn by 8% on long motorway legs.",
     ),
@@ -355,7 +355,7 @@ enum class TireOption(
         gripSafetyFactor = 1.24,
         wearFactor = 0.84,
         speedDeltaKmh = -1.0,
-        cost = 4_900.0,
+        cost = 9_600.0,
         rimAccent = HighwayAmber,
         engineeringNote = "Steel-belted reinforced carcass reduces wear by 16% and cuts mechanical breakdown risk by 24%.",
     ),
@@ -366,7 +366,7 @@ enum class TireOption(
         gripSafetyFactor = 1.14,
         wearFactor = 0.88,
         speedDeltaKmh = 2.5,
-        cost = 6_600.0,
+        cost = 12_800.0,
         rimAccent = MaritimeCyan,
         engineeringNote = "Precision directional tread supports higher sustained speeds with cool-running casing durability.",
     ),
@@ -395,7 +395,7 @@ object RealTrailerCatalog {
             tareTons = 6.4,
             aeroDragFactor = 1.00,
             speedDeltaKmh = 0.0,
-            trailerPrice = 16_500.0,
+            trailerPrice = 34_000.0,
             axleSpec = "3-Axle BPW Air",
             engineeringNote = "EN 12642 Code XL sliding-tarp deck with 34 Euro-pallet capacity and fast side-forklift loading.",
         ),
@@ -405,7 +405,7 @@ object RealTrailerCatalog {
             tareTons = 7.0,
             aeroDragFactor = 0.96,
             speedDeltaKmh = 1.5,
-            trailerPrice = 19_500.0,
+            trailerPrice = 39_500.0,
             axleSpec = "3-Axle Rotos Disc",
             engineeringNote = "Aerodynamic hard-wall Ferroplast box cuts drag 4% and locks in high-value electronics & parcels.",
         ),
@@ -415,7 +415,7 @@ object RealTrailerCatalog {
             tareTons = 8.4,
             aeroDragFactor = 1.06,
             speedDeltaKmh = 0.5,
-            trailerPrice = 28_500.0,
+            trailerPrice = 58_000.0,
             axleSpec = "3-Axle Thermal Spec",
             engineeringNote = "Carrier Vector HE 19 dual-evaporator cooling (-30°C to +15°C) draws slight diesel overhead.",
         ),
@@ -425,7 +425,7 @@ object RealTrailerCatalog {
             tareTons = 6.2,
             aeroDragFactor = 1.04,
             speedDeltaKmh = -1.0,
-            trailerPrice = 21_000.0,
+            trailerPrice = 42_500.0,
             axleSpec = "3-Axle Reinforced",
             engineeringNote = "Heavy steel coil trough + 16 stanchion pockets for structural steel beams, timber & machinery.",
         ),
@@ -435,7 +435,7 @@ object RealTrailerCatalog {
             tareTons = 11.6,
             aeroDragFactor = 1.15,
             speedDeltaKmh = -5.5,
-            trailerPrice = 39_500.0,
+            trailerPrice = 78_500.0,
             axleSpec = "4-Axle Pendle Hydraulic",
             engineeringNote = "Detachable hydraulic gooseneck low-loader built for 40t+ excavators, transformers & wind nacelles.",
         ),
@@ -445,7 +445,7 @@ object RealTrailerCatalog {
             tareTons = 10.8,
             aeroDragFactor = 1.08,
             speedDeltaKmh = -2.0,
-            trailerPrice = 34_000.0,
+            trailerPrice = 68_000.0,
             axleSpec = "5-Axle Dolly Tandem",
             engineeringNote = "Articulated Nordic/Dutch B-double tandem combination expanding legal volume by 50%.",
         ),
@@ -455,7 +455,7 @@ object RealTrailerCatalog {
             tareTons = 5.4,
             aeroDragFactor = 1.02,
             speedDeltaKmh = 0.0,
-            trailerPrice = 22_000.0,
+            trailerPrice = 44_000.0,
             axleSpec = "3-Axle Pneumatic Slide",
             engineeringNote = "Telescopic rear-slide skeletal chassis carrying 20ft, 40ft HC & 45ft rail/maritime ISO boxes.",
         ),
@@ -465,7 +465,7 @@ object RealTrailerCatalog {
             tareTons = 7.2,
             aeroDragFactor = 0.99,
             speedDeltaKmh = -1.5,
-            trailerPrice = 31_000.0,
+            trailerPrice = 62_000.0,
             axleSpec = "3-Axle Baffle Steer",
             engineeringNote = "Pressurized 316L stainless tank with internal wave-baffles for food oils, wine, cement & ADR chem.",
         ),
@@ -525,7 +525,7 @@ object VehiclePhysics {
         }
 
         val defaultCfg = defaultConfigFor(template)
-        val defaultTrailerPrice = RealTrailerCatalog.specFor(defaultCfg.equipmentType)?.trailerPrice ?: 16_500.0
+        val defaultTrailerPrice = RealTrailerCatalog.specFor(defaultCfg.equipmentType)?.trailerPrice ?: 34_000.0
         val selectedTrailerSpec = RealTrailerCatalog.specFor(config.equipmentType)
         val trailerPriceDelta = (selectedTrailerSpec?.trailerPrice ?: defaultTrailerPrice) - defaultTrailerPrice
         val partDelta =
@@ -536,7 +536,7 @@ object VehiclePhysics {
                 (config.tank.cost - defaultCfg.tank.cost) +
                 (config.tire.cost - defaultCfg.tire.cost)
 
-        val totalPrice = (template.purchasePrice + partDelta).coerceAtLeast(38_000.0)
+        val totalPrice = (template.purchasePrice + partDelta).coerceAtLeast(85_000.0)
 
         // Payload depends on chassis GCW rating, trailer tare & multiplier, and fuel tank weight
         val basePayload = template.payloadTons
@@ -613,24 +613,24 @@ object VehiclePhysics {
         }
         if (unit.mode == TransportMode.ROAD) {
             if (next.chassis != unit.chassis) {
-                total += (next.chassis.cost - unit.chassis.cost).coerceAtLeast(0.0) + 2_200.0
+                total += (next.chassis.cost - unit.chassis.cost).coerceAtLeast(0.0) + 4_500.0
             }
             if (next.engine != unit.engine) {
-                total += (next.engine.cost - unit.engine.cost).coerceAtLeast(0.0) + 1_800.0
+                total += (next.engine.cost - unit.engine.cost).coerceAtLeast(0.0) + 3_600.0
             }
             if (next.cabin != unit.cabin) {
-                total += (next.cabin.cost - unit.cabin.cost).coerceAtLeast(0.0) + 1_400.0
+                total += (next.cabin.cost - unit.cabin.cost).coerceAtLeast(0.0) + 2_800.0
             }
             if (next.tank != unit.tank) {
-                total += (next.tank.cost - unit.tank.cost).coerceAtLeast(0.0) + 650.0
+                total += (next.tank.cost - unit.tank.cost).coerceAtLeast(0.0) + 1_400.0
             }
             if (next.tire != unit.tire) {
-                total += (next.tire.cost - unit.tire.cost).coerceAtLeast(0.0) + 900.0
+                total += (next.tire.cost - unit.tire.cost).coerceAtLeast(0.0) + 1_800.0
             }
             val cleanNewPlate = normalizePlate(next.plateNumber)
             val cleanOldPlate = normalizePlate(unit.plateNumber)
             if (cleanNewPlate.isNotBlank() && cleanNewPlate != cleanOldPlate) {
-                total += 450.0
+                total += 950.0
             }
         }
         return total.roundToInt().toDouble()

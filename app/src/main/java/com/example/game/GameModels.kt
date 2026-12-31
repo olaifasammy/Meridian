@@ -95,7 +95,7 @@ enum class EquipmentType(
         mode = TransportMode.ROAD,
         rateBonus = 1.00,
         payloadMultiplier = 1.00,
-        upfitCost = 4_200.0,
+        upfitCost = 8_500.0,
         accent = HighwayAmber,
         tagline = "Side-loading tarpaulin trailer for Euro-pallets, beverages & industrial retail.",
     ),
@@ -105,7 +105,7 @@ enum class EquipmentType(
         mode = TransportMode.ROAD,
         rateBonus = 1.08,
         payloadMultiplier = 0.98,
-        upfitCost = 4_800.0,
+        upfitCost = 9_600.0,
         accent = Color(0xFF90CAF9),
         tagline = "Sealed weatherproof box trailer for electronics, parcels & ambient pharma.",
     ),
@@ -115,7 +115,7 @@ enum class EquipmentType(
         mode = TransportMode.ROAD,
         rateBonus = 1.24,
         payloadMultiplier = 0.92,
-        upfitCost = 8_500.0,
+        upfitCost = 16_800.0,
         accent = MaritimeCyan,
         tagline = "Active -30°C to +15°C thermal trailer for biologics, fresh seafood & produce.",
     ),
@@ -125,7 +125,7 @@ enum class EquipmentType(
         mode = TransportMode.ROAD,
         rateBonus = 1.12,
         payloadMultiplier = 1.08,
-        upfitCost = 5_600.0,
+        upfitCost = 11_200.0,
         accent = Color(0xFFFFB74D),
         tagline = "Open-deck lashing platform for steel coils, glulam timber, pipes & prefab.",
     ),
@@ -135,7 +135,7 @@ enum class EquipmentType(
         mode = TransportMode.ROAD,
         rateBonus = 1.32,
         payloadMultiplier = 1.26,
-        upfitCost = 13_500.0,
+        upfitCost = 26_500.0,
         accent = Color(0xFFFF7043),
         tagline = "Drop-deck multi-axle low-loader for excavators, turbines & CNC presses.",
     ),
@@ -145,7 +145,7 @@ enum class EquipmentType(
         mode = TransportMode.ROAD,
         rateBonus = 1.22,
         payloadMultiplier = 1.34,
-        upfitCost = 11_200.0,
+        upfitCost = 22_000.0,
         accent = SignalEmerald,
         tagline = "25.25m high-volume articulated B-double for dense linehaul & JIT auto plants.",
     ),
@@ -155,7 +155,7 @@ enum class EquipmentType(
         mode = TransportMode.ROAD,
         rateBonus = 1.14,
         payloadMultiplier = 1.06,
-        upfitCost = 6_400.0,
+        upfitCost = 12_800.0,
         accent = Color(0xFF4DD0E1),
         tagline = "Twistlock skeletal chassis for 20ft/40ft/45ft sea-rail-road ISO containers.",
     ),
@@ -165,7 +165,7 @@ enum class EquipmentType(
         mode = TransportMode.ROAD,
         rateBonus = 1.20,
         payloadMultiplier = 1.05,
-        upfitCost = 9_600.0,
+        upfitCost = 19_200.0,
         accent = Color(0xFFCE93D8),
         tagline = "Pressurized stainless barrel & dry-bulk silo for olive oil, wine, chemicals & flour.",
     ),
@@ -177,7 +177,7 @@ enum class EquipmentType(
         mode = TransportMode.SEA,
         rateBonus = 1.05,
         payloadMultiplier = 1.00,
-        upfitCost = 18_000.0,
+        upfitCost = 36_000.0,
         accent = MaritimeCyan,
         tagline = "20ft/40ft ISO container stacks linking deepwater terminals & feeder ports.",
     ),
@@ -187,7 +187,7 @@ enum class EquipmentType(
         mode = TransportMode.SEA,
         rateBonus = 1.24,
         payloadMultiplier = 0.94,
-        upfitCost = 24_000.0,
+        upfitCost = 48_000.0,
         accent = Color(0xFF80DEEA),
         tagline = "High-plug powered reefer slots for chilled seafood, citrus & cold pharma.",
     ),
@@ -197,7 +197,7 @@ enum class EquipmentType(
         mode = TransportMode.SEA,
         rateBonus = 1.30,
         payloadMultiplier = 1.18,
-        upfitCost = 29_000.0,
+        upfitCost = 58_000.0,
         accent = HighwayAmber,
         tagline = "Reinforced roll-on/roll-off deck for turbines, machinery, vehicles & steel.",
     ),
@@ -209,7 +209,7 @@ enum class EquipmentType(
         mode = TransportMode.AIR,
         rateBonus = 1.06,
         payloadMultiplier = 1.00,
-        upfitCost = 22_000.0,
+        upfitCost = 44_000.0,
         accent = SignalEmerald,
         tagline = "Rapid AKE/PMC palletized air deck for electronics, semiconductors & urgent express.",
     ),
@@ -219,7 +219,7 @@ enum class EquipmentType(
         mode = TransportMode.AIR,
         rateBonus = 1.28,
         payloadMultiplier = 0.94,
-        upfitCost = 31_000.0,
+        upfitCost = 62_000.0,
         accent = MaritimeCyan,
         tagline = "Temperature-stabilized active air pods for global biologics & cryo vaccines.",
     ),
@@ -229,7 +229,7 @@ enum class EquipmentType(
         mode = TransportMode.AIR,
         rateBonus = 1.34,
         payloadMultiplier = 1.15,
-        upfitCost = 38_000.0,
+        upfitCost = 76_000.0,
         accent = HighwayAmber,
         tagline = "Reinforced nose-door airframe deck for jet engines, lithography & heavy turbines.",
     );
@@ -464,6 +464,7 @@ data class FleetUnit(
     val maxRangeKm: Int = 2400,
     val plateNumber: String = "",
     val isGovRegistered: Boolean = false,
+    val isBobtail: Boolean = false,
 ) {
     val resolvedEquipment: EquipmentType
         get() = EquipmentType.resolveFromConfig(cargoConfig, mode, templateId)
@@ -550,6 +551,20 @@ data class FloatingPayout(
 )
 
 @Immutable
+data class OwnedTrailer(
+    val id: String,
+    val code: String,
+    val equipmentType: EquipmentType,
+    val currentHubCode: String,
+    val conditionPct: Double = 100.0,
+    val purchasePrice: Double = 0.0,
+    val hitchedToUnitId: String? = null,
+) {
+    val resaleValue: Double
+        get() = purchasePrice * (0.45 + 0.30 * (conditionPct / 100.0))
+}
+
+@Immutable
 data class MeridianUiState(
     val companyName: String = "Meridian Europe",
     val hqHubCode: String = "RTM",
@@ -586,6 +601,7 @@ data class MeridianUiState(
     val showWelcomeOverlay: Boolean = false,
     val guideStepIndex: Int = -1, // -1 = inactive/done, 0..5 = live coachmark guide
     val fleet: List<FleetUnit> = emptyList(),
+    val trailers: List<OwnedTrailer> = emptyList(),
     val contracts: List<ContractOffer> = emptyList(),
     val storms: List<WeatherStorm> = emptyList(),
     val events: List<GameEvent> = emptyList(),
@@ -618,7 +634,15 @@ data class MeridianUiState(
             val base = WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }?.purchasePrice ?: 50_000.0
             base * (0.45 + 0.40 * (unit.conditionPct / 100.0))
         }
-    val netWorth: Double get() = cash + fleetBookValue - loanDebt
+    val trailerBookValue: Double
+        get() = trailers.filter { it.hitchedToUnitId == null }.sumOf { it.resaleValue }
+    val spareTrailers: List<OwnedTrailer>
+        get() = trailers.filter { it.hitchedToUnitId == null }
+    fun spareTrailersAt(hubCode: String): List<OwnedTrailer> =
+        trailers.filter { it.hitchedToUnitId == null && it.currentHubCode == hubCode }
+    fun attachedTrailerFor(unitId: String): OwnedTrailer? =
+        trailers.firstOrNull { it.hitchedToUnitId == unitId }
+    val netWorth: Double get() = cash + fleetBookValue + trailerBookValue - loanDebt
     val creditLimit: Double get() = (250_000.0 + (reputationLevel - 1) * 180_000.0 + fleetBookValue * 0.4)
     val divisionFleet: List<FleetUnit> get() = fleet.filter { it.mode == activeDivision }
     val divisionContracts: List<ContractOffer> get() = contracts.filter { it.mode == activeDivision }

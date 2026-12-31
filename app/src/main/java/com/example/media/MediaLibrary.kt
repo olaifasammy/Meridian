@@ -130,15 +130,17 @@ object MediaLibrary {
     object Trailers {
         val byEquipment: Map<EquipmentType, TrailerMediaAsset> = EquipmentType.entries.associateWith { eq ->
             val realSpec = RealTrailerCatalog.specFor(eq)
-            val preview = when (eq.mode) {
-                TransportMode.ROAD -> R.drawable.img_trailers_logistics_bay_1798679022697
-                TransportMode.SEA -> R.drawable.img_fleet_ship
-                TransportMode.AIR -> R.drawable.img_fleet_plane
+            val rigSprite = RigSpriteLibrary.resolveTrailer(eq)
+            val preview = when {
+                rigSprite != null -> rigSprite.drawableRes
+                eq.mode == TransportMode.SEA -> R.drawable.img_fleet_ship
+                eq.mode == TransportMode.AIR -> R.drawable.img_fleet_plane
+                else -> R.drawable.img_trailers_logistics_bay_1798679022697
             }
             TrailerMediaAsset(
                 equipmentType = eq,
                 title = eq.displayName,
-                oemLabel = realSpec?.oemName ?: eq.shortLabel,
+                oemLabel = rigSprite?.oemLabel ?: realSpec?.oemName ?: eq.shortLabel,
                 categoryBadge = eq.shortLabel,
                 previewRes = preview,
                 accent = eq.accent,
@@ -163,7 +165,7 @@ object MediaLibrary {
                 partGroup = "ENGINE",
                 title = eng.displayName,
                 specBadge = "${eng.hp} HP • ${eng.torqueNm} Nm",
-                previewRes = R.drawable.img_parts_powertrain_studio_1798679022006,
+                previewRes = R.drawable.part_engine_v8,
                 icon = Icons.Rounded.Speed,
                 accent = HighwayAmber,
             )
@@ -175,7 +177,7 @@ object MediaLibrary {
                 partGroup = "CHASSIS",
                 title = ch.displayName,
                 specBadge = "${ch.shortLabel} • ${ch.gcwLimitTons.toInt()}t GCW",
-                previewRes = R.drawable.img_parts_powertrain_studio_1798679022006,
+                previewRes = R.drawable.part_chassis_frame,
                 icon = Icons.Rounded.Settings,
                 accent = ch.accent,
             )
@@ -187,7 +189,7 @@ object MediaLibrary {
                 partGroup = "CABIN",
                 title = cab.displayName,
                 specBadge = cab.shortLabel,
-                previewRes = R.drawable.img_driver_crew_portrait_1798679020914,
+                previewRes = R.drawable.part_cabin_sleeper,
                 icon = Icons.Rounded.AirlineSeatFlat,
                 accent = SignalEmerald,
             )
@@ -199,7 +201,7 @@ object MediaLibrary {
                 partGroup = "FUEL TANK",
                 title = tnk.displayName,
                 specBadge = "${tnk.liters} L",
-                previewRes = R.drawable.img_parts_powertrain_studio_1798679022006,
+                previewRes = R.drawable.part_fuel_tank,
                 icon = Icons.Rounded.LocalGasStation,
                 accent = HighwayAmber,
             )
@@ -211,7 +213,7 @@ object MediaLibrary {
                 partGroup = "TIRES",
                 title = tir.displayName,
                 specBadge = tir.shortLabel,
-                previewRes = R.drawable.img_parts_powertrain_studio_1798679022006,
+                previewRes = R.drawable.part_tires_alloy,
                 icon = Icons.Rounded.TireRepair,
                 accent = tir.rimAccent,
             )
@@ -229,10 +231,10 @@ object MediaLibrary {
 
     object Drivers {
         private val profileArchetypes = listOf(
-            DriverMediaAsset("drv_nordic", "Nordic Heavy Crew", "SE", "CE+ADR", "Long-Haul Specialist", R.drawable.img_driver_crew_portrait_1798679020914, SignalEmerald),
-            DriverMediaAsset("drv_alpine", "Alpine Express Crew", "DE", "CE+OVER", "Mountain Corridor Lead", R.drawable.img_driver_crew_portrait_1798679020914, HighwayAmber),
-            DriverMediaAsset("drv_benelux", "Rotterdam Port Crew", "NL", "CE+ISO", "Port Shuttle Veteran", R.drawable.img_driver_crew_portrait_1798679020914, MaritimeCyan),
-            DriverMediaAsset("drv_atlantic", "Atlantic Cold-Chain", "FR", "CE+ATP", "Pharma Reefer Captain", R.drawable.img_driver_crew_portrait_1798679020914, Color(0xFFB388FF)),
+            DriverMediaAsset("drv_nordic", "Nordic Heavy Crew", "SE", "CE+ADR", "Long-Haul Specialist", R.drawable.driver_nordic_heavy, SignalEmerald),
+            DriverMediaAsset("drv_alpine", "Alpine Express Crew", "DE", "CE+OVER", "Mountain Corridor Lead", R.drawable.driver_alpine_express, HighwayAmber),
+            DriverMediaAsset("drv_benelux", "Rotterdam Port Crew", "NL", "CE+ISO", "Port Shuttle Veteran", R.drawable.driver_port_veteran, MaritimeCyan),
+            DriverMediaAsset("drv_atlantic", "Atlantic Cold-Chain", "FR", "CE+ATP", "Pharma Reefer Captain", R.drawable.driver_coldchain_lead, Color(0xFFB388FF)),
         )
 
         fun resolve(driverName: String, mode: TransportMode = TransportMode.ROAD): DriverMediaAsset {
@@ -250,12 +252,12 @@ object MediaLibrary {
 
     object Cargo {
         val byType: Map<CargoType, CargoMediaAsset> = mapOf(
-            CargoType.GENERAL to CargoMediaAsset(CargoType.GENERAL, "General Freight", "PALLET / XL", R.drawable.img_trailers_logistics_bay_1798679022697, HighwayAmber),
-            CargoType.AUTO_PARTS to CargoMediaAsset(CargoType.AUTO_PARTS, "Auto Components", "JIT TIMED", R.drawable.img_parts_powertrain_studio_1798679022006, Color(0xFF90CAF9)),
-            CargoType.COLD_CHAIN to CargoMediaAsset(CargoType.COLD_CHAIN, "Cold-Chain Pharma", "-25°C ATP", R.drawable.img_trailers_logistics_bay_1798679022697, MaritimeCyan),
-            CargoType.ELECTRONICS to CargoMediaAsset(CargoType.ELECTRONICS, "Precision Electronics", "SEALED", R.drawable.img_terminal_hub_1798665311660, Color(0xFFB388FF)),
-            CargoType.INDUSTRIAL to CargoMediaAsset(CargoType.INDUSTRIAL, "Heavy Machinery", "OVERSIZE", R.drawable.img_trailers_logistics_bay_1798679022697, Color(0xFFFF7043)),
-            CargoType.AGRI_BULK to CargoMediaAsset(CargoType.AGRI_BULK, "Food & Produce", "FRESH", R.drawable.img_route_corridor_1798665311464, SignalEmerald),
+            CargoType.GENERAL to CargoMediaAsset(CargoType.GENERAL, "General Freight", "PALLET / XL", R.drawable.cargo_general_pallets, HighwayAmber),
+            CargoType.AUTO_PARTS to CargoMediaAsset(CargoType.AUTO_PARTS, "Auto Components", "JIT TIMED", R.drawable.cargo_auto_parts, Color(0xFF90CAF9)),
+            CargoType.COLD_CHAIN to CargoMediaAsset(CargoType.COLD_CHAIN, "Cold-Chain Pharma", "-25°C ATP", R.drawable.cargo_cold_pharma, MaritimeCyan),
+            CargoType.ELECTRONICS to CargoMediaAsset(CargoType.ELECTRONICS, "Precision Electronics", "SEALED", R.drawable.cargo_electronics, Color(0xFFB388FF)),
+            CargoType.INDUSTRIAL to CargoMediaAsset(CargoType.INDUSTRIAL, "Heavy Machinery", "OVERSIZE", R.drawable.cargo_heavy_machinery, Color(0xFFFF7043)),
+            CargoType.AGRI_BULK to CargoMediaAsset(CargoType.AGRI_BULK, "Food & Produce", "FRESH", R.drawable.cargo_fresh_produce, SignalEmerald),
         )
 
         fun resolve(type: CargoType): CargoMediaAsset = byType.getValue(type)
@@ -266,6 +268,7 @@ object MediaLibrary {
         val commandHero = WorldSceneAsset("command_hq", "Operations HQ", "Executive Telemetry Deck", R.drawable.img_command_hero)
         val terminalHub = WorldSceneAsset("terminal_hub", "Freight Terminal", "Intermodal Port & Rail Hub", R.drawable.img_terminal_hub_1798665311660)
         val highwayCorridor = WorldSceneAsset("highway", "European Corridor", "Trans-European Highway Artery", R.drawable.img_route_corridor_1798665311464)
+        val govCenter = WorldSceneAsset("gov_center", "Transport Registry", "Plates, Permits & Inspections", R.drawable.world_gov_center)
         val partsStudio = WorldSceneAsset("parts_bay", "Powertrain Studio", "Engine, Tank & Tire Engineering", R.drawable.img_parts_powertrain_studio_1798679022006)
         val trailerYard = WorldSceneAsset("trailer_yard", "Trailer Yard", "Commercial Semi-Trailer Lineup", R.drawable.img_trailers_logistics_bay_1798679022697)
 
@@ -274,6 +277,7 @@ object MediaLibrary {
             commandHero,
             terminalHub,
             highwayCorridor,
+            govCenter,
             partsStudio,
             trailerYard,
         )

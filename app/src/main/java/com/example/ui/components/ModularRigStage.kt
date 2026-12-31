@@ -1,0 +1,808 @@
+package com.example.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.audio.GameSfx
+import com.example.audio.MeridianAudioManager
+import com.example.game.ComputedVehicleSpecs
+import com.example.game.RealTrailerCatalog
+import com.example.game.TruckBuildConfig
+import com.example.media.RigSpriteLibrary
+import com.example.media.RigTrailerSprite
+import com.example.ui.theme.HighwayAmber
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.InkWhite
+import com.example.ui.theme.MaritimeCyan
+import com.example.ui.theme.SignalEmerald
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/**
+ * Photorealistic Modular Side-Profile Layered Rig Bay.
+ * Composites real studio-cutout bare tractor heads and semi-trailers over an atmospheric
+ * cyclorama studio floor with dynamic mirrored reflections, grounded contact shadows,
+ * volumetric LED headlights, suspension-bounce hitching physics, air-brake SFX,
+ * an unattached BOBTAIL head state, and an optional translucent CAD engineering overlay.
+ */
+@Composable
+fun ModularRigStage(
+    config: TruckBuildConfig,
+    specs: ComputedVehicleSpecs,
+    manufacturerId: String,
+    platePreview: String,
+    isGovRegistered: Boolean = false,
+    onPlateClick: (() -> Unit)? = null,
+    initialDetached: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+
+    var isDetached by remember { mutableStateOf(initialDetached) }
+    var showCadOverlay by remember { mutableStateOf(false) }
+
+    val headSprite = remember(manufacturerId) { RigSpriteLibrary.resolveHead(manufacturerId) }
+    val targetTrailerSprite = remember(config.equipmentType) {
+        RigSpriteLibrary.resolveTrailer(config.equipmentType)
+    }
+
+    // Active trailer currently rendered on stage (lags behind targetTrailerSprite during swap animation)
+    var renderedTrailer by remember { mutableStateOf<RigTrailerSprite?>(if (initialDetached) null else targetTrailerSprite) }
+    var isFirstComposition by remember { mutableStateOf(true) }
+
+    // 0f = locked onto tractor fifth-wheel, 1f = completely rolled off-stage left
+    val trailerSlideFraction = remember { Animatable(if (initialDetached) 1.0f else 0.0f) }
+    // Vertical suspension dip (in dp) triggered when trailer kingpin slams onto the fifth-wheel
+    val suspensionBounceDp = remember { Animatable(0f) }
+    // Glowing spark/lock flare at the fifth-wheel joint (0..1)
+    val lockFlareAlpha = remember { Animatable(0f) }
+    // Subtle headlamp high-beam flash on hitch lock
+    val headlightBoost = remember { Animatable(0f) }
+
+    // Animate hitching, detaching, and live trailer swaps with realistic air-brake SFX + physics
+    LaunchedEffect(targetTrailerSprite?.equipmentType, isDetached) {
+        if (isFirstComposition) {
+            isFirstComposition = false
+            renderedTrailer = if (isDetached) null else targetTrailerSprite
+            trailerSlideFraction.snapTo(if (isDetached) 1f else 0f)
+            return@LaunchedEffect
+        }
+
+        if (isDetached) {
+            // Unlatch flare + roll trailer off left
+            launch {
+                MeridianAudioManager.playSfx(GameSfx.AIR_BRAKE_DISPATCH)
+                lockFlareAlpha.snapTo(0.85f)
+                lockFlareAlpha.animateTo(0f, tween(360))
+            }
+            // Slight suspension relief hop upward when weight leaves fifth-wheel
+            launch {
+                suspensionBounceDp.animateTo(-3.5f, spring(stiffness = 380f))
+                suspensionBounceDp.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 260f))
+            }
+            trailerSlideFraction.animateTo(
+                targetValue = 1.05f,
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+            )
+            renderedTrailer = null
+        } else {
+            val swappingDifferent = renderedTrailer != null &&
+                renderedTrailer?.equipmentType != targetTrailerSprite?.equipmentType
+            if (swappingDifferent) {
+                // Roll old trailer out to the left smoothly
+                trailerSlideFraction.animateTo(
+                    targetValue = 1.05f,
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                )
+            } else if (renderedTrailer == null) {
+                trailerSlideFraction.snapTo(1.05f)
+            }
+
+            renderedTrailer = targetTrailerSprite
+            if (targetTrailerSprite != null) {
+                delay(40)
+                // Heavy steel trailer backs/glides in and locks onto the fifth-wheel
+                trailerSlideFraction.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.78f,
+                        stiffness = 185f,
+                    ),
+                )
+                // Impact feedback: pneumatic air-brake hiss, lock spark, suspension dip & headlamp blink
+                launch { MeridianAudioManager.playSfx(GameSfx.AIR_BRAKE_DISPATCH) }
+                launch {
+                    lockFlareAlpha.snapTo(1f)
+                    lockFlareAlpha.animateTo(0f, tween(520, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    suspensionBounceDp.animateTo(4.2f, tween(80))
+                    suspensionBounceDp.animateTo(-1.4f, tween(110))
+                    suspensionBounceDp.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 280f))
+                }
+                launch {
+                    headlightBoost.snapTo(1f)
+                    headlightBoost.animateTo(0f, tween(600))
+                }
+            }
+        }
+    }
+
+    val liveryPair = VEHICLE_LIVERY_PRESETS.getOrElse(config.liveryIndex) { VEHICLE_LIVERY_PRESETS.first() }
+    val animLivery by animateColorAsState(
+        targetValue = liveryPair.second,
+        animationSpec = tween(300),
+        label = "rig_livery",
+    )
+    val engineCoreColor by animateColorAsState(
+        targetValue = when {
+            config.engine.hp >= 700 -> Color(0xFFFF6D3B)
+            config.engine.hp >= 580 -> HighwayAmber
+            else -> MaritimeCyan
+        },
+        animationSpec = tween(260),
+        label = "rig_engine_color",
+    )
+
+    // Smooth camera framing transition: centers tractor when bobtail, expands full rig when hitched
+    val hitchedViewWeight by animateFloatAsState(
+        targetValue = if (!isDetached && renderedTrailer != null) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 170f),
+        label = "rig_camera_framing",
+    )
+
+    // Continuous alive studio telemetry: diesel idle micro-vibration + CAD wind tunnel phase
+    val infinite = rememberInfiniteTransition(label = "rig_idle")
+    val idleBob by infinite.animateFloat(
+        initialValue = -0.7f,
+        targetValue = 0.7f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (config.engine.hp >= 650) 140 else 190, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "diesel_idle_bob",
+    )
+    val windPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 72f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "cad_wind_phase",
+    )
+
+    val trailerSpec = RealTrailerCatalog.specFor(config.equipmentType)
+    val activeTrailer = if (!isDetached) renderedTrailer else null
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color(0xFF040912),
+                    0.50f to Color(0xFF091423),
+                    0.78f to Color(0xFF0D1B2E),
+                    1.0f to Color(0xFF04080F),
+                ),
+            )
+            .clip(RoundedCornerShape(0.dp)),
+    ) {
+        // 1. Studio Cyclorama Volumetric Overhead Softbox + Livery Rim Glow + Horizon Floor Line
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val floorY = size.height * 0.765f
+
+            // Overhead studio softbox spotlight cone
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF1E3A5F).copy(alpha = 0.42f),
+                        animLivery.copy(alpha = 0.08f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(size.width * 0.54f, size.height * 0.16f),
+                    radius = size.width * 0.68f,
+                ),
+            )
+
+            // Subtle floor specular sheen band (wet-look obsidian showroom floor)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to animLivery.copy(alpha = 0.14f),
+                    0.35f to Color(0xFF0F223A).copy(alpha = 0.36f),
+                    1.0f to Color(0xFF03070E),
+                ),
+                topLeft = Offset(0f, floorY),
+                size = Size(size.width, size.height - floorY),
+            )
+
+            // Crisp studio bay floor LED accent bar
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    0.0f to Color.Transparent,
+                    0.18f to animLivery.copy(alpha = 0.38f),
+                    0.5f to Color(0xFF93C5FD).copy(alpha = 0.62f),
+                    0.82f to animLivery.copy(alpha = 0.38f),
+                    1.0f to Color.Transparent,
+                ),
+                start = Offset(0f, floorY),
+                end = Offset(size.width, floorY),
+                strokeWidth = 1.6.dp.toPx(),
+            )
+
+            // Subtle perspective bay grid ONLY when CAD Overlay is enabled
+            if (showCadOverlay) {
+                val step = 26.dp.toPx()
+                var gx = 0f
+                while (gx < size.width) {
+                    drawLine(
+                        color = MaritimeCyan.copy(alpha = 0.10f),
+                        start = Offset(gx, 0f),
+                        end = Offset(gx, floorY),
+                        strokeWidth = 1f,
+                    )
+                    gx += step
+                }
+                var gy = step
+                while (gy < floorY) {
+                    drawLine(
+                        color = MaritimeCyan.copy(alpha = 0.08f),
+                        start = Offset(0f, gy),
+                        end = Offset(size.width, gy),
+                        strokeWidth = 1f,
+                    )
+                    gy += step
+                }
+            }
+        }
+
+        // 2. Dynamic Layer Composition Stage (Real Tractors + Real Trailers + Floor Reflections)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+        ) {
+            val stageW = constraints.maxWidth.toFloat().coerceAtLeast(100f)
+            val stageH = constraints.maxHeight.toFloat().coerceAtLeast(100f)
+            val floorY = stageH * 0.765f
+            val availableRigHeight = (floorY - stageH * 0.18f).coerceAtLeast(48f)
+
+            // Reference sizing for HITChED full combination (exact millimeter alignment!)
+            val refTrailer = renderedTrailer ?: targetTrailerSprite
+            val hitchedHeadHeight = if (refTrailer != null) {
+                // Combined width normalized in "head height" units:
+                // trailerSpanLeftOfFifthWheel + tractorSpanRightOfFifthWheel
+                val trailerHeightRatio = refTrailer.relativeHeightToHead
+                val trailerWidthUnits = refTrailer.aspectRatio * trailerHeightRatio
+                val kpFromRightUnits = trailerWidthUnits * refTrailer.kingpinFromRightFraction
+                val trailerLeftOfKpUnits = trailerWidthUnits - kpFromRightUnits
+                val headWidthUnits = headSprite.aspectRatio
+                val headRightOfFwUnits = headWidthUnits * (1f - headSprite.fifthWheelXFraction)
+                val totalUnits = (trailerLeftOfKpUnits + headRightOfFwUnits).coerceAtLeast(headWidthUnits)
+
+                val maxByWidth = (stageW * 0.94f) / totalUnits
+                minOf(availableRigHeight * 0.95f, maxByWidth)
+            } else {
+                availableRigHeight * 0.95f
+            }
+
+            // Solo bobtail sizing (majestically fills center stage!)
+            val soloHeadHeight = minOf(
+                availableRigHeight * 0.96f,
+                (stageW * 0.58f) / headSprite.aspectRatio,
+            )
+
+            val headH = lerpF(soloHeadHeight, hitchedHeadHeight, hitchedViewWeight)
+            val headW = headH * headSprite.aspectRatio
+
+            // Compute tractor horizontal position (centered solo vs front-right anchored hitched)
+            val soloHeadLeft = (stageW - headW) * 0.5f
+            val hitchedHeadLeft = if (refTrailer != null) {
+                val th = headH * refTrailer.relativeHeightToHead
+                val tw = th * refTrailer.aspectRatio
+                val kpFromRight = tw * refTrailer.kingpinFromRightFraction
+                val trailerLeftOfKp = tw - kpFromRight
+                val headRightOfFw = headW * (1f - headSprite.fifthWheelXFraction)
+                val totalRigW = trailerLeftOfKp + headRightOfFw
+                val rigStart = (stageW - totalRigW) * 0.5f
+                val fifthWheelX = rigStart + trailerLeftOfKp
+                fifthWheelX - headW * headSprite.fifthWheelXFraction
+            } else {
+                soloHeadLeft
+            }
+
+            val headLeftPx = lerpF(soloHeadLeft, hitchedHeadLeft, hitchedViewWeight)
+            val headTopPx = floorY - headH
+            val suspensionPx = with(density) { suspensionBounceDp.value.dp.toPx() }
+            val idleBobPx = with(density) { idleBob.dp.toPx() }
+            val fifthWheelCanvasX = headLeftPx + headW * headSprite.fifthWheelXFraction
+            val fifthWheelCanvasY = floorY - headH * headSprite.fifthWheelHeightFromBottom
+
+            // Trailer pixel geometry linked directly to tractor's fifth-wheel anchor
+            val activeTr = renderedTrailer
+            val trH = if (activeTr != null) headH * activeTr.relativeHeightToHead else 0f
+            val trW = if (activeTr != null) trH * activeTr.aspectRatio else 0f
+            val trBaseLeftPx = if (activeTr != null) {
+                val kpFromRightPx = trW * activeTr.kingpinFromRightFraction
+                fifthWheelCanvasX - (trW - kpFromRightPx)
+            } else 0f
+            val trSlideOffsetPx = trailerSlideFraction.value * (stageW * 0.92f)
+            val trLeftPx = trBaseLeftPx - trSlideOffsetPx
+            val trTopPx = floorY - trH
+
+            // 2A. Grounded Contact Shadow + Headlight Cone + Fifth-Wheel Lock Spark (Behind/Floor Layer)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                // Soft elliptical contact shadow under tractor
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent),
+                        center = Offset(headLeftPx + headW * 0.50f, floorY + 2f),
+                        radius = headW * 0.58f,
+                    ),
+                    topLeft = Offset(headLeftPx - headW * 0.08f, floorY - 7.dp.toPx()),
+                    size = Size(headW * 1.16f, 16.dp.toPx()),
+                )
+
+                // Soft elliptical contact shadow under trailer (moves live with trailer!)
+                if (activeTr != null) {
+                    val trShadowAlpha = (1f - trailerSlideFraction.value.coerceIn(0f, 1f)) * 0.68f
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.Black.copy(alpha = trShadowAlpha), Color.Transparent),
+                            center = Offset(trLeftPx + trW * 0.45f, floorY + 2f),
+                            radius = trW * 0.54f,
+                        ),
+                        topLeft = Offset(trLeftPx - trW * 0.06f, floorY - 6.dp.toPx()),
+                        size = Size(trW * 1.12f, 14.dp.toPx()),
+                    )
+                }
+
+                // Subtle volumetric LED headlight beam projecting forward from real headlamp position
+                val lampX = headLeftPx + headW * headSprite.headlightX
+                val lampY = headTopPx + headH * headSprite.headlightY + idleBobPx + suspensionPx
+                val beamAlpha = 0.14f + 0.18f * headlightBoost.value
+                val beamPath = Path().apply {
+                    moveTo(lampX, lampY - 2.dp.toPx())
+                    lineTo(size.width + 20f, lampY - 24.dp.toPx())
+                    lineTo(size.width + 20f, floorY + 8.dp.toPx())
+                    lineTo(lampX, lampY + 4.dp.toPx())
+                    close()
+                }
+                drawPath(
+                    path = beamPath,
+                    brush = Brush.horizontalGradient(
+                        0.0f to Color(0xFFE0F2FE).copy(alpha = beamAlpha),
+                        0.55f to Color(0xFF93C5FD).copy(alpha = beamAlpha * 0.25f),
+                        1.0f to Color.Transparent,
+                        startX = lampX,
+                        endX = size.width + 20f,
+                    ),
+                )
+                drawCircle(
+                    color = Color(0xFFE0F2FE).copy(alpha = 0.55f + 0.45f * headlightBoost.value),
+                    radius = (4.5f + 3f * headlightBoost.value).dp.toPx(),
+                    center = Offset(lampX, lampY),
+                )
+            }
+
+            // 2B. Mirrored Showroom Floor Reflections (faded inverted sprites beneath floorY)
+            Image(
+                painter = painterResource(headSprite.drawableRes),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x = headLeftPx.roundToInt(),
+                            y = (floorY - 2f).roundToInt(),
+                        )
+                    }
+                    .width(with(density) { headW.toDp() })
+                    .height(with(density) { (headH * 0.65f).toDp() })
+                    .graphicsLayer {
+                        scaleY = -1f
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        alpha = 0.14f
+                    },
+            )
+            if (activeTr != null) {
+                Image(
+                    painter = painterResource(activeTr.drawableRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = trLeftPx.roundToInt(),
+                                y = (floorY - 2f).roundToInt(),
+                            )
+                        }
+                        .width(with(density) { trW.toDp() })
+                        .height(with(density) { (trH * 0.65f).toDp() })
+                        .graphicsLayer {
+                            scaleY = -1f
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            alpha = 0.12f * (1f - trailerSlideFraction.value.coerceIn(0f, 1f))
+                        },
+                )
+            }
+            // Floor reflection fade scrim so the mirror dissolves naturally into dark obsidian
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset { IntOffset(0, floorY.roundToInt()) }
+                    .height(with(density) { (stageH - floorY).coerceAtLeast(1f).toDp() })
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0x55081322),
+                            0.45f to Color(0xCC050A14),
+                            1.0f to Color(0xFF04080F),
+                        ),
+                    ),
+            )
+
+            // 2C. TRACTOR HEAD (Layer 1 — rear frame & fifth-wheel sit under trailer nose)
+            Image(
+                painter = painterResource(headSprite.drawableRes),
+                contentDescription = headSprite.displayName,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x = headLeftPx.roundToInt(),
+                            y = (headTopPx + idleBobPx + suspensionPx).roundToInt(),
+                        )
+                    }
+                    .width(with(density) { headW.toDp() })
+                    .height(with(density) { headH.toDp() }),
+            )
+
+            // 2D. SEMI-TRAILER (Layer 2 — glides in horizontally and docks over fifth-wheel!)
+            if (activeTr != null) {
+                Image(
+                    painter = painterResource(activeTr.drawableRes),
+                    contentDescription = activeTr.oemLabel,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = trLeftPx.roundToInt(),
+                                y = (trTopPx + suspensionPx * 0.45f).roundToInt(),
+                            )
+                        }
+                        .width(with(density) { trW.toDp() })
+                        .height(with(density) { trH.toDp() })
+                        .alpha((1f - (trailerSlideFraction.value - 0.65f).coerceAtLeast(0f) * 2.4f).coerceIn(0f, 1f)),
+                )
+            }
+
+            // 2E. Fifth-Wheel Coupling Flash + Optional CAD Engineering Overlay (Layer 3 — Top!)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                if (lockFlareAlpha.value > 0.01f) {
+                    val a = lockFlareAlpha.value
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = a * 0.9f),
+                                HighwayAmber.copy(alpha = a * 0.65f),
+                                MaritimeCyan.copy(alpha = a * 0.28f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(fifthWheelCanvasX, fifthWheelCanvasY),
+                            radius = 38.dp.toPx(),
+                        ),
+                        radius = 38.dp.toPx(),
+                        center = Offset(fifthWheelCanvasX, fifthWheelCanvasY),
+                    )
+                    // Horizontal pneumatic lock shockwave line
+                    val ringW = 64.dp.toPx() * (1.2f - a * 0.6f)
+                    drawLine(
+                        color = MaritimeCyan.copy(alpha = a * 0.85f),
+                        start = Offset(fifthWheelCanvasX - ringW, fifthWheelCanvasY),
+                        end = Offset(fifthWheelCanvasX + ringW, fifthWheelCanvasY),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                }
+
+                // Translucent glowing CAD Blueprint Engineering Overlay (never replaces photorealistic rig!)
+                if (showCadOverlay) {
+                    val aeroDash = PathEffect.dashPathEffect(floatArrayOf(20f, 16f), phase = -windPhase)
+                    val topY = (if (activeTr != null) minOf(headTopPx, trTopPx) else headTopPx) - 6.dp.toPx()
+                    val leftEdge = if (activeTr != null) trBaseLeftPx else headLeftPx
+                    val rightEdge = headLeftPx + headW
+
+                    // Aerodynamic wind-tunnel streamlines curving over real cab nose
+                    listOf(-8.dp.toPx(), 4.dp.toPx()).forEachIndexed { idx, yOff ->
+                        val path = Path().apply {
+                            moveTo(rightEdge + 22.dp.toPx(), headTopPx + headH * 0.40f - idx * 14.dp.toPx())
+                            cubicTo(
+                                rightEdge - 10.dp.toPx(),
+                                topY + yOff,
+                                leftEdge + (rightEdge - leftEdge) * 0.45f,
+                                topY - 4.dp.toPx() + yOff * 0.5f,
+                                leftEdge - 10.dp.toPx(),
+                                topY + yOff * 0.3f,
+                            )
+                        }
+                        drawPath(
+                            path = path,
+                            color = (if (config.cabin.aeroFuelFactor <= 0.95) SignalEmerald else MaritimeCyan)
+                                .copy(alpha = 0.62f),
+                            style = Stroke(width = 1.6.dp.toPx(), pathEffect = aeroDash),
+                        )
+                    }
+
+                    // Bottom overall length dimension bracket
+                    val dimY = floorY + 11.dp.toPx()
+                    drawLine(MaritimeCyan.copy(alpha = 0.72f), Offset(leftEdge, dimY), Offset(rightEdge, dimY), 1.4.dp.toPx())
+                    drawLine(MaritimeCyan.copy(alpha = 0.72f), Offset(leftEdge, dimY - 5.dp.toPx()), Offset(leftEdge, dimY + 5.dp.toPx()), 1.4.dp.toPx())
+                    drawLine(MaritimeCyan.copy(alpha = 0.72f), Offset(rightEdge, dimY - 5.dp.toPx()), Offset(rightEdge, dimY + 5.dp.toPx()), 1.4.dp.toPx())
+
+                    // Fifth-wheel kingpin crosshair target
+                    drawCircle(
+                        color = HighwayAmber.copy(alpha = 0.9f),
+                        radius = 7.dp.toPx(),
+                        center = Offset(fifthWheelCanvasX, fifthWheelCanvasY),
+                        style = Stroke(width = 1.4.dp.toPx()),
+                    )
+                    drawLine(
+                        color = HighwayAmber.copy(alpha = 0.75f),
+                        start = Offset(fifthWheelCanvasX - 11.dp.toPx(), fifthWheelCanvasY),
+                        end = Offset(fifthWheelCanvasX + 11.dp.toPx(), fifthWheelCanvasY),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                    drawLine(
+                        color = HighwayAmber.copy(alpha = 0.75f),
+                        start = Offset(fifthWheelCanvasX, fifthWheelCanvasY - 11.dp.toPx()),
+                        end = Offset(fifthWheelCanvasX, fifthWheelCanvasY + 11.dp.toPx()),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+            }
+        }
+
+        // 3. Top Floating Telemetry Row (EU Plate + Powertrain Spec)
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(5.dp),
+                    color = Color(0xFFF3F6FA),
+                    border = BorderStroke(1.2.dp, Color(0xFF0F172A)),
+                    modifier = Modifier.then(
+                        if (onPlateClick != null) {
+                            Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("rig_stage_plate_badge")
+                                .clickable { onPlateClick() }
+                        } else Modifier,
+                    ),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .width(13.dp)
+                                .height(20.dp)
+                                .background(Color(0xFF1D4ED8)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("EU", color = Color.White, fontSize = 6.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Text(
+                            text = platePreview.ifBlank { "EU-TMP-101" },
+                            color = Color(0xFF0F172A),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = if (isGovRegistered) "GOV REG" else "TEMP PLATE",
+                    color = if (isGovRegistered) SignalEmerald else HighwayAmber,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.6.sp,
+                )
+            }
+            Text(
+                text = "${specs.horsepower} HP • ${specs.torqueNm} Nm • ${config.chassis.shortLabel}",
+                color = engineCoreColor,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+
+        // 4. Bottom Floating Studio Control Bar (Trailer OEM / BOBTAIL Status + HITCH / DETACH + CAD)
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .background(Color(0xB8040912))
+                .padding(horizontal = 10.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (isDetached) HighwayAmber else (activeTrailer?.accent ?: SignalEmerald)),
+                )
+                Text(
+                    text = if (isDetached) {
+                        "BOBTAIL • ${headSprite.displayName} (Unattached)"
+                    } else {
+                        val len = activeTrailer?.combinedLengthMeters?.let { " • ${it}m" } ?: ""
+                        val oem = trailerSpec?.oemName ?: activeTrailer?.oemLabel ?: config.equipmentType.displayName
+                        "$oem$len • ${liveryPair.first}"
+                    },
+                    color = if (isDetached) HighwayAmber else InkWhite,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // CAD Engineering Overlay Toggle (>= 48dp accessible hit area)
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (showCadOverlay) MaritimeCyan.copy(alpha = 0.22f) else Color(0xFF0E1B2D),
+                    border = BorderStroke(
+                        1.dp,
+                        if (showCadOverlay) MaritimeCyan else Color(0xFF283A52),
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("rig_stage_cad_toggle")
+                        .clickable {
+                            MeridianAudioManager.playSfx(GameSfx.TAP_CLICK)
+                            showCadOverlay = !showCadOverlay
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Straighten,
+                            contentDescription = "Toggle CAD dimensions overlay",
+                            tint = if (showCadOverlay) MaritimeCyan else InkSecondary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "CAD",
+                            color = if (showCadOverlay) MaritimeCyan else InkSecondary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                }
+
+                // HITCH / DETACH Interactive Button (>= 48dp accessible hit area)
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (isDetached) SignalEmerald.copy(alpha = 0.20f) else HighwayAmber.copy(alpha = 0.18f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDetached) SignalEmerald else HighwayAmber,
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("rig_stage_hitch_toggle")
+                        .clickable { isDetached = !isDetached },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isDetached) Icons.Rounded.Link else Icons.Rounded.LinkOff,
+                            contentDescription = if (isDetached) "Hitch trailer" else "Detach trailer",
+                            tint = if (isDetached) SignalEmerald else HighwayAmber,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = if (isDetached) "HITCH" else "DETACH",
+                            color = if (isDetached) SignalEmerald else HighwayAmber,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.5.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun lerpF(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction

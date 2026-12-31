@@ -46,6 +46,15 @@ object MeridianAudioManager {
         }
     }
 
+    fun setOnTrackAutoAdvanced(listener: ((MusicTrack) -> Unit)?) {
+        musicPlayer.onTrackAdvanced = if (listener != null) {
+            { next ->
+                currentTrack = next
+                listener(next)
+            }
+        } else null
+    }
+
     fun updateSettings(
         soundEnabled: Boolean,
         musicEnabled: Boolean,

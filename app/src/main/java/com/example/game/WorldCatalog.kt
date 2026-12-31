@@ -1804,7 +1804,7 @@ object WorldCatalog {
             modelName = "Volvo FM 500 I-Save",
             manufacturerId = "volvo",
             mode = TransportMode.ROAD,
-            purchasePrice = 54_000.0,
+            purchasePrice = 118_000.0,
             payloadTons = 24.0,
             cruiseSpeedKmh = 84.0,
             fuelBurnPerKm = 0.27,
@@ -1827,7 +1827,7 @@ object WorldCatalog {
             modelName = "Volvo FH16 Aero 750",
             manufacturerId = "volvo",
             mode = TransportMode.ROAD,
-            purchasePrice = 86_000.0,
+            purchasePrice = 172_000.0,
             payloadTons = 28.5,
             cruiseSpeedKmh = 89.0,
             fuelBurnPerKm = 0.34,
@@ -1850,7 +1850,7 @@ object WorldCatalog {
             modelName = "Volvo FH Aero 25.25m EcoCombi",
             manufacturerId = "volvo",
             mode = TransportMode.ROAD,
-            purchasePrice = 134_000.0,
+            purchasePrice = 258_000.0,
             payloadTons = 38.0,
             cruiseSpeedKmh = 88.0,
             fuelBurnPerKm = 0.38,
@@ -1873,7 +1873,7 @@ object WorldCatalog {
             modelName = "Mercedes Actros 1846 Express",
             manufacturerId = "mercedes",
             mode = TransportMode.ROAD,
-            purchasePrice = 74_000.0,
+            purchasePrice = 148_000.0,
             payloadTons = 23.0,
             cruiseSpeedKmh = 90.0,
             fuelBurnPerKm = 0.29,
@@ -1896,7 +1896,7 @@ object WorldCatalog {
             modelName = "Mercedes-Benz Actros L ProCabin",
             manufacturerId = "mercedes",
             mode = TransportMode.ROAD,
-            purchasePrice = 114_000.0,
+            purchasePrice = 215_000.0,
             payloadTons = 26.0,
             cruiseSpeedKmh = 92.0,
             fuelBurnPerKm = 0.36,
@@ -1919,7 +1919,7 @@ object WorldCatalog {
             modelName = "Mercedes Actros 2553 ADR Silo",
             manufacturerId = "mercedes",
             mode = TransportMode.ROAD,
-            purchasePrice = 118_000.0,
+            purchasePrice = 225_000.0,
             payloadTons = 30.0,
             cruiseSpeedKmh = 87.0,
             fuelBurnPerKm = 0.36,
@@ -1942,7 +1942,7 @@ object WorldCatalog {
             modelName = "Scania R560 Super Steel Deck",
             manufacturerId = "scania",
             mode = TransportMode.ROAD,
-            purchasePrice = 104_000.0,
+            purchasePrice = 198_000.0,
             payloadTons = 31.0,
             cruiseSpeedKmh = 91.0,
             fuelBurnPerKm = 0.34,
@@ -1965,7 +1965,7 @@ object WorldCatalog {
             modelName = "Scania S770 V8 Highline",
             manufacturerId = "scania",
             mode = TransportMode.ROAD,
-            purchasePrice = 148_000.0,
+            purchasePrice = 285_000.0,
             payloadTons = 46.0,
             cruiseSpeedKmh = 87.0,
             fuelBurnPerKm = 0.45,
@@ -1988,7 +1988,7 @@ object WorldCatalog {
             modelName = "MAN TGX 18.520 EfficientLine",
             manufacturerId = "man",
             mode = TransportMode.ROAD,
-            purchasePrice = 69_000.0,
+            purchasePrice = 138_000.0,
             payloadTons = 25.0,
             cruiseSpeedKmh = 88.0,
             fuelBurnPerKm = 0.28,
@@ -2011,7 +2011,7 @@ object WorldCatalog {
             modelName = "MAN TGX Individual Lion S 640",
             manufacturerId = "man",
             mode = TransportMode.ROAD,
-            purchasePrice = 128_000.0,
+            purchasePrice = 245_000.0,
             payloadTons = 34.5,
             cruiseSpeedKmh = 91.0,
             fuelBurnPerKm = 0.37,
@@ -2035,7 +2035,7 @@ object WorldCatalog {
             modelName = "Baltic Feeder 1800",
             manufacturerId = "maersk_yard",
             mode = TransportMode.SEA,
-            purchasePrice = 240_000.0,
+            purchasePrice = 460_000.0,
             payloadTons = 480.0,
             cruiseSpeedKmh = 38.0,
             fuelBurnPerKm = 3.8,
@@ -2053,7 +2053,7 @@ object WorldCatalog {
             modelName = "Nordic Reefer 2100",
             manufacturerId = "maersk_yard",
             mode = TransportMode.SEA,
-            purchasePrice = 310_000.0,
+            purchasePrice = 590_000.0,
             payloadTons = 540.0,
             cruiseSpeedKmh = 40.0,
             fuelBurnPerKm = 4.2,
@@ -2071,7 +2071,7 @@ object WorldCatalog {
             modelName = "Atlantic Express 3200",
             manufacturerId = "maersk_yard",
             mode = TransportMode.SEA,
-            purchasePrice = 380_000.0,
+            purchasePrice = 720_000.0,
             payloadTons = 840.0,
             cruiseSpeedKmh = 41.0,
             fuelBurnPerKm = 4.9,
@@ -2089,7 +2089,7 @@ object WorldCatalog {
             modelName = "Baltic Project Ro-Ro 3600",
             manufacturerId = "hyundai_marine",
             mode = TransportMode.SEA,
-            purchasePrice = 460_000.0,
+            purchasePrice = 880_000.0,
             payloadTons = 980.0,
             cruiseSpeedKmh = 39.0,
             fuelBurnPerKm = 5.5,
@@ -2107,7 +2107,7 @@ object WorldCatalog {
             modelName = "Panamax Horizon 4500",
             manufacturerId = "hyundai_marine",
             mode = TransportMode.SEA,
-            purchasePrice = 520_000.0,
+            purchasePrice = 990_000.0,
             payloadTons = 1250.0,
             cruiseSpeedKmh = 43.0,
             fuelBurnPerKm = 6.2,
@@ -2126,7 +2126,7 @@ object WorldCatalog {
             modelName = "A330-200F Regional",
             manufacturerId = "airbus_cargo",
             mode = TransportMode.AIR,
-            purchasePrice = 390_000.0,
+            purchasePrice = 760_000.0,
             payloadTons = 62.0,
             cruiseSpeedKmh = 835.0,
             fuelBurnPerKm = 4.8,
@@ -2144,7 +2144,7 @@ object WorldCatalog {
             modelName = "767-300F Pharma Jet",
             manufacturerId = "boeing_cargo",
             mode = TransportMode.AIR,
-            purchasePrice = 440_000.0,
+            purchasePrice = 860_000.0,
             payloadTons = 54.0,
             cruiseSpeedKmh = 815.0,
             fuelBurnPerKm = 5.4,
@@ -2162,7 +2162,7 @@ object WorldCatalog {
             modelName = "A350F NextGen",
             manufacturerId = "airbus_cargo",
             mode = TransportMode.AIR,
-            purchasePrice = 760_000.0,
+            purchasePrice = 1_450_000.0,
             payloadTons = 109.0,
             cruiseSpeedKmh = 905.0,
             fuelBurnPerKm = 7.1,
@@ -2180,7 +2180,7 @@ object WorldCatalog {
             modelName = "747-8F Supercargo",
             manufacturerId = "boeing_cargo",
             mode = TransportMode.AIR,
-            purchasePrice = 890_000.0,
+            purchasePrice = 1_720_000.0,
             payloadTons = 134.0,
             cruiseSpeedKmh = 895.0,
             fuelBurnPerKm = 9.8,
@@ -2204,6 +2204,7 @@ object WorldCatalog {
     fun pickDriverName(seed: Int): String = driverNames[seed % driverNames.size]
 
     fun distanceKm(fromCode: String, toCode: String): Double {
+        RealRouteRepository.peekDistanceKm(fromCode, toCode)?.let { return it }
         val a = hubsByCode[fromCode] ?: return 500.0
         val b = hubsByCode[toCode] ?: return 500.0
         val r = 6371.0
@@ -2212,8 +2213,8 @@ object WorldCatalog {
         val lat1 = a.lat * PI / 180.0
         val lat2 = b.lat * PI / 180.0
         val h = sin(dLat / 2).pow(2) + cos(lat1) * cos(lat2) * sin(dLon / 2).pow(2)
-        val raw = 2 * r * atan2(sqrt(h), sqrt(1 - h))
-        return (raw * 1.12).coerceAtLeast(110.0) // realistic road/sea routing curvature
+        val raw = 2 * r * atan2(sqrt(h), sqrt((1 - h).coerceAtLeast(0.0)))
+        return (raw * 1.24).coerceAtLeast(110.0) // realistic road/sea routing curvature fallback
     }
 
     fun initialStorms(): List<WeatherStorm> = listOf(

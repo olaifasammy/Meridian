@@ -70,6 +70,7 @@ import com.example.audio.GameSfx
 import com.example.audio.MeridianAudioManager
 import com.example.game.GameTab
 import com.example.game.MeridianViewModel
+import com.example.game.RealRouteRepository
 import com.example.game.TransportMode
 import androidx.compose.foundation.border
 import androidx.compose.runtime.DisposableEffect
@@ -111,6 +112,20 @@ fun MeridianApp(
 
     LaunchedEffect(Unit) {
         MeridianAudioManager.init(context)
+        RealRouteRepository.init(context)
+    }
+
+    DisposableEffect(viewModel) {
+        MeridianAudioManager.setOnTrackAutoAdvanced { nextTrack ->
+            viewModel.selectMusicTrack(nextTrack)
+        }
+        RealRouteRepository.setOnRouteDistanceResolved { origin, dest, realKm ->
+            viewModel.syncAssignmentRealDistance(origin, dest, realKm)
+        }
+        onDispose {
+            MeridianAudioManager.setOnTrackAutoAdvanced(null)
+            RealRouteRepository.setOnRouteDistanceResolved(null)
+        }
     }
 
     LaunchedEffect(
@@ -304,6 +319,18 @@ fun MeridianApp(
                         },
                         onGoToContracts = { viewModel.selectTab(GameTab.CONTRACTS) },
                         onOpenShop = { viewModel.setShowShopSheet(true) },
+                        onAttachTrailer = { unitId, trailerId ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.attachTrailer(unitId, trailerId)
+                        },
+                        onDetachTrailer = { unitId ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.detachTrailer(unitId)
+                        },
+                        onSellTrailer = { trailerId ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.sellTrailer(trailerId)
+                        },
                     )
                     GameTab.HUBS -> HubsScreen(
                         uiState = uiState,
@@ -400,6 +427,10 @@ fun MeridianApp(
             onBuyConfigured = { tpl, cfg, hubCode, financeHalf ->
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 viewModel.buyConfiguredVehicle(tpl, cfg, hubCode, financeHalf)
+            },
+            onBuyTrailer = { eq, hubCode, financeHalf ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                viewModel.buyTrailer(eq, hubCode, financeHalf)
             },
             onClose = { viewModel.setShowShopSheet(false) },
         )
