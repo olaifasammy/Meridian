@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +56,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -311,10 +313,18 @@ fun VehicleGpsInspector(
                         val driverAsset = remember(unit.driverName, unit.mode) {
                             MediaLibrary.Drivers.resolve(unit.driverName, unit.mode)
                         }
+                        val headerTpl = remember(unit.templateId) {
+                            WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            ManufacturerLogoBadge(
+                                manufacturerId = headerTpl?.manufacturerId,
+                                size = 18.dp,
+                                ringColor = resolveLiveryAccent(unit.liveryIndex, unit.mode.accent),
+                            )
                             MeridianAsyncImage(
                                 modelRes = driverAsset.portraitRes,
                                 contentDescription = driverAsset.displayName,
@@ -448,6 +458,11 @@ fun VehicleGpsInspector(
                             contentAlignment = Alignment.BottomCenter,
                         ) {
                             if (headSprite != null && trailerSprite != null) {
+                                val paintedMiniHead = rememberPaintedHeadBitmap(
+                                    manufacturerId = headSprite.manufacturerId,
+                                    drawableRes = headSprite.drawableRes,
+                                    liveryIndex = unit.liveryIndex,
+                                )
                                 // Live mini layered tractor + hitched trailer thumbnail
                                 Row(
                                     modifier = Modifier
@@ -464,14 +479,25 @@ fun VehicleGpsInspector(
                                             .weight(0.68f)
                                             .height(34.dp),
                                     )
-                                    MeridianAsyncImage(
-                                        modelRes = headSprite.drawableRes,
-                                        contentDescription = unit.modelName,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .weight(0.36f)
-                                            .height(36.dp),
-                                    )
+                                    if (paintedMiniHead != null) {
+                                        Image(
+                                            painter = remember(paintedMiniHead) { BitmapPainter(paintedMiniHead) },
+                                            contentDescription = unit.modelName,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .weight(0.36f)
+                                                .height(36.dp),
+                                        )
+                                    } else {
+                                        MeridianAsyncImage(
+                                            modelRes = headSprite.drawableRes,
+                                            contentDescription = unit.modelName,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .weight(0.36f)
+                                                .height(36.dp),
+                                        )
+                                    }
                                 }
                             } else {
                                 MeridianAsyncImage(

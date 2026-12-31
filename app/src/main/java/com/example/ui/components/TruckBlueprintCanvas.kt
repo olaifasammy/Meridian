@@ -9,13 +9,43 @@ import com.example.game.TransportMode
 import com.example.game.TruckBuildConfig
 import com.example.media.MediaLibrary
 
-val VEHICLE_LIVERY_PRESETS: List<Pair<String, Color>> = listOf(
-    "Meridian Amber" to Color(0xFFF5A623),
-    "Alpine Emerald" to Color(0xFF10D98D),
-    "Nordic Cyan" to Color(0xFF29B6F6),
-    "Royal Steel" to Color(0xFF94A3B8),
-    "Express Coral" to Color(0xFFF25F5C),
+data class RigLiveryPreset(
+    val name: String,
+    val paintColor: Color,
+    val uiAccent: Color = paintColor,
+    val isFactoryOem: Boolean = false,
+    val finishTag: String = "Metallic Clearcoat",
 )
+
+val VEHICLE_LIVERY_DETAILS: List<RigLiveryPreset> = listOf(
+    RigLiveryPreset(
+        name = "Factory OEM",
+        paintColor = Color(0xFF64748B),
+        uiAccent = Color(0xFF94A3B8),
+        isFactoryOem = true,
+        finishTag = "Signature Manufacturer Coat",
+    ),
+    RigLiveryPreset("Meridian Amber", Color(0xFFF5A623)),
+    RigLiveryPreset("Alpine Emerald", Color(0xFF10B981)),
+    RigLiveryPreset("Nordic Cyan", Color(0xFF0EA5E9)),
+    RigLiveryPreset("Express Crimson", Color(0xFFEF4444)),
+    RigLiveryPreset("Glacier Pearl", Color(0xFFF1F5F9)),
+    RigLiveryPreset("Royal Cobalt", Color(0xFF2563EB)),
+    RigLiveryPreset(
+        name = "Obsidian Stealth",
+        paintColor = Color(0xFF1B222D),
+        uiAccent = Color(0xFF64748B),
+        finishTag = "Satin Matte Clearcoat",
+    ),
+)
+
+val VEHICLE_LIVERY_PRESETS: List<Pair<String, Color>> =
+    VEHICLE_LIVERY_DETAILS.map { it.name to it.uiAccent }
+
+fun resolveLiveryAccent(liveryIndex: Int, fallbackBrandAccent: Color? = null): Color {
+    val preset = VEHICLE_LIVERY_DETAILS.getOrElse(liveryIndex) { VEHICLE_LIVERY_DETAILS.first() }
+    return if (preset.isFactoryOem && fallbackBrandAccent != null) fallbackBrandAccent else preset.uiAccent
+}
 
 @DrawableRes
 fun studioRenderFor(manufacturerId: String?, mode: TransportMode): Int =

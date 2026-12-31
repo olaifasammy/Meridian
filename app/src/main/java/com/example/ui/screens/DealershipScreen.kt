@@ -84,6 +84,7 @@ import com.example.game.formatCompact
 import com.example.media.MediaLibrary
 import com.example.media.RigSpriteLibrary
 import com.example.ui.components.ConfirmSpendDialog
+import com.example.ui.components.ManufacturerLogoBadge
 import com.example.ui.components.MeridianAsyncImage
 import com.example.ui.components.PlateStampDialog
 import com.example.ui.components.ShowroomAbyss
@@ -102,7 +103,9 @@ import com.example.ui.components.ShowroomUnderlineTab
 import com.example.ui.components.SpendDetailLine
 import com.example.ui.components.StandaloneTrailerStoreContent
 import com.example.ui.components.TruckBlueprintStage
+import com.example.ui.components.VEHICLE_LIVERY_DETAILS
 import com.example.ui.components.VEHICLE_LIVERY_PRESETS
+import com.example.ui.components.resolveLiveryAccent
 import com.example.ui.components.studioRenderFor
 import com.example.ui.theme.CriticalCoral
 import com.example.ui.theme.HairlineBorder
@@ -257,7 +260,8 @@ fun DealershipScreen(
         if (division == TransportMode.ROAD) DealerConfigTab.entries
         else listOf(DealerConfigTab.OVERVIEW)
     }
-    val liveryColor = VEHICLE_LIVERY_PRESETS.getOrElse(buildConfig.liveryIndex) { VEHICLE_LIVERY_PRESETS.first() }.second
+    val liveryPreset = VEHICLE_LIVERY_DETAILS.getOrElse(buildConfig.liveryIndex) { VEHICLE_LIVERY_DETAILS.first() }
+    val liveryColor = resolveLiveryAccent(buildConfig.liveryIndex, accent)
 
     Column(
         modifier = modifier
@@ -430,98 +434,141 @@ fun DealershipScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
+            Row(
                 modifier = Modifier.weight(1f).padding(end = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Text(
-                        text = "${activeBrand.name.uppercase(Locale.US)} · ${activeBrand.country.uppercase(Locale.US)}",
-                        style = MonoSmall.copy(
-                            color = accent,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.4.sp,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!levelOk) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(HighwayAmber.copy(alpha = 0.16f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        ) {
-                            Icon(Icons.Rounded.Lock, null, tint = HighwayAmber, modifier = Modifier.size(10.dp))
-                            Text("LV ${activeModel.minReputation}", style = MonoSmall.copy(color = HighwayAmber, fontSize = 8.sp, fontWeight = FontWeight.Bold))
-                        }
-                    }
-                }
-
-                Text(
-                    text = activeModel.modelName,
-                    fontFamily = SpaceGroteskFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 19.sp,
-                    letterSpacing = (-0.3).sp,
-                    color = InkWhite,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                ManufacturerLogoBadge(
+                    manufacturerId = activeBrand.id,
+                    size = 34.dp,
+                    ringColor = if (division == TransportMode.ROAD) liveryColor else accent,
                 )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    if (division == TransportMode.ROAD) {
-                        Surface(
-                            onClick = { showPlateDialog = true },
-                            shape = RoundedCornerShape(4.dp),
-                            color = Color(0xFFF3F6FA),
-                            border = BorderStroke(1.dp, Color(0xFF0F172A)),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("dealer_stage_plate_badge"),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(12.dp)
-                                        .height(16.dp)
-                                        .background(Color(0xFF1D4ED8)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("EU", color = Color.White, fontSize = 5.sp, fontWeight = FontWeight.ExtraBold)
-                                }
-                                Text(
-                                    text = platePreview,
-                                    color = Color(0xFF0F172A),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 9.sp,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Text(
+                            text = "${activeBrand.name.uppercase(Locale.US)} · ${activeBrand.country.uppercase(Locale.US)}",
+                            style = MonoSmall.copy(
+                                color = accent,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.4.sp,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!levelOk) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(HighwayAmber.copy(alpha = 0.16f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            ) {
+                                Icon(Icons.Rounded.Lock, null, tint = HighwayAmber, modifier = Modifier.size(10.dp))
+                                Text("LV ${activeModel.minReputation}", style = MonoSmall.copy(color = HighwayAmber, fontSize = 8.sp, fontWeight = FontWeight.Bold))
                             }
                         }
                     }
+
                     Text(
-                        text = if (division == TransportMode.ROAD) {
-                            "${buildConfig.engine.shortLabel} · ${buildConfig.chassis.shortLabel} · ${buildConfig.equipmentType.shortLabel}"
-                        } else activeModel.specTag,
-                        style = MonoSmall.copy(
-                            color = InkSecondary,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
+                        text = activeModel.modelName,
+                        fontFamily = SpaceGroteskFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        letterSpacing = (-0.3).sp,
+                        color = InkWhite,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (division == TransportMode.ROAD) {
+                            Surface(
+                                onClick = { showPlateDialog = true },
+                                shape = RoundedCornerShape(4.dp),
+                                color = Color(0xFFF3F6FA),
+                                border = BorderStroke(1.dp, Color(0xFF0F172A)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("dealer_stage_plate_badge"),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(12.dp)
+                                            .height(16.dp)
+                                            .background(Color(0xFF1D4ED8)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("EU", color = Color.White, fontSize = 5.sp, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                    Text(
+                                        text = platePreview,
+                                        color = Color(0xFF0F172A),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 9.sp,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                            Surface(
+                                onClick = {
+                                    showRigBay = true
+                                    activeConfigTab = DealerConfigTab.TIRES_PAINT
+                                },
+                                shape = RoundedCornerShape(100.dp),
+                                color = Color(0xFF121D30),
+                                border = BorderStroke(1.dp, liveryColor.copy(alpha = 0.72f)),
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(liveryPreset.paintColor)
+                                            .border(0.8.dp, Color.White.copy(alpha = 0.75f), CircleShape),
+                                    )
+                                    Text(
+                                        text = liveryPreset.name.uppercase(Locale.US),
+                                        style = MonoSmall.copy(
+                                            color = InkWhite,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = activeModel.specTag,
+                                style = MonoSmall.copy(
+                                    color = InkSecondary,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -588,18 +635,28 @@ fun DealershipScreen(
                             onSelectManufacturer(brand.id)
                             selectedModelIdx = 0
                         }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
                         .testTag("dealer_brand_${brand.id}"),
                 ) {
-                    Text(
-                        text = brand.name.uppercase(Locale.US),
-                        fontFamily = SpaceGroteskFont,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                        color = textColor,
-                        maxLines = 1,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        ManufacturerLogoBadge(
+                            manufacturerId = brand.id,
+                            size = 18.dp,
+                            ringColor = if (selected) accent else Color(0xFF475569),
+                        )
+                        Text(
+                            text = brand.name.uppercase(Locale.US),
+                            fontFamily = SpaceGroteskFont,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.sp,
+                            color = textColor,
+                            maxLines = 1,
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     Box(
                         modifier = Modifier
@@ -1035,16 +1092,18 @@ fun DealershipScreen(
                                 onClick = { buildConfig = buildConfig.copy(tire = tir) },
                             )
                         }
-                        items(VEHICLE_LIVERY_PRESETS.indices.toList(), key = { "liv_$it" }) { idx ->
-                            val (name, color) = VEHICLE_LIVERY_PRESETS[idx]
+                        items(VEHICLE_LIVERY_DETAILS.indices.toList(), key = { "liv_$it" }) { idx ->
+                            val preset = VEHICLE_LIVERY_DETAILS[idx]
+                            val cardAccent = if (preset.isFactoryOem) accent else preset.uiAccent
                             ShowroomPartCard(
-                                eyebrow = "FACTORY FINISH",
-                                title = name,
-                                metric = "Metallic Livery Coat",
-                                sub = "Cab accent & stripe",
-                                priceTag = "FREE",
-                                accent = color,
+                                eyebrow = if (preset.isFactoryOem) "OEM STOCK" else "CAB PAINT",
+                                title = preset.name,
+                                metric = preset.finishTag,
+                                sub = if (preset.isFactoryOem) "Original factory coat" else "Full metallic cab spray",
+                                priceTag = if (preset.isFactoryOem) "OEM" else "FREE",
+                                accent = cardAccent,
                                 selected = buildConfig.liveryIndex == idx,
+                                paintSwatch = preset.paintColor,
                                 onClick = { buildConfig = buildConfig.copy(liveryIndex = idx) },
                             )
                         }
@@ -1252,6 +1311,7 @@ fun GamePartTile(
     selected: Boolean,
     thumbnailRes: Int? = null,
     thumbnailFit: Boolean = false,
+    paintSwatch: Color? = null,
     testTag: String? = null,
     onClick: () -> Unit,
 ) {
@@ -1291,6 +1351,23 @@ fun GamePartTile(
                                 1.0f to Color(0x40070C15),
                             ),
                         ),
+                )
+            } else if (paintSwatch != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 12.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                0.0f to paintSwatch.copy(alpha = 0.78f),
+                                0.32f to Color.White.copy(alpha = 0.52f),
+                                0.60f to paintSwatch,
+                                1.0f to Color(0xFF060A12),
+                            ),
+                        )
+                        .border(1.5.dp, Color.White.copy(alpha = if (selected) 0.9f else 0.32f), CircleShape),
                 )
             }
             Column(modifier = Modifier.fillMaxSize()) {

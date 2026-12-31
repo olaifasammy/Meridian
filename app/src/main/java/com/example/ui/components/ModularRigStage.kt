@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -81,6 +82,7 @@ import com.example.game.ChassisConfig
 import com.example.game.ComputedVehicleSpecs
 import com.example.game.RealTrailerCatalog
 import com.example.game.TankOption
+import com.example.game.TireOption
 import com.example.game.TruckBuildConfig
 import com.example.media.RigSpriteLibrary
 import com.example.media.RigTrailerSprite
@@ -92,6 +94,8 @@ import com.example.ui.theme.SignalEmerald
 import com.example.ui.theme.SpaceGroteskFont
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -150,6 +154,30 @@ fun ModularRigStage(
     val tankSheenProgress = remember { Animatable(0f) }
     val tankLockFlash = remember { Animatable(0f) }
     var isFirstTank by remember { mutableStateOf(true) }
+
+    // Tire Swap & Alloy Wheel Live Transition States
+    val tireSwapProgress = remember { Animatable(1f) }
+    val tireTorqueFlash = remember { Animatable(0f) }
+    var previousTireOption by remember { mutableStateOf(config.tire) }
+    var activeTireTracker by remember { mutableStateOf(config.tire) }
+    var isFirstTire by remember { mutableStateOf(true) }
+
+    // Engine Powertrain (V8 Stacks, X-Ray Cutaway & Recoil) Transition States
+    val exhaustStackProgress = remember { Animatable(if (config.engine.hp >= 640) 1f else 0f) }
+    val exhaustPuffProgress = remember { Animatable(0f) }
+    val engineXrayAlpha = remember { Animatable(0f) }
+    var previousEngineHp by remember { mutableStateOf(config.engine.hp) }
+    var isEngineUpgrade by remember { mutableStateOf(true) }
+    var isFirstEngine by remember { mutableStateOf(true) }
+
+    // Real Metallic Cab Paint & Spray-Booth Clearcoat Sweep States
+    val paintedHeadBmp = rememberPaintedHeadBitmap(
+        manufacturerId = headSprite.manufacturerId,
+        drawableRes = headSprite.drawableRes,
+        liveryIndex = config.liveryIndex,
+    )
+    val paintSweepProgress = remember { Animatable(0f) }
+    var isFirstLivery by remember { mutableStateOf(true) }
 
     // Brief floating hardware swap callout pill (auto-hides after 1.7s)
     var swapCallout by remember { mutableStateOf<Pair<String, Color>?>(null) }
@@ -224,6 +252,117 @@ fun ModularRigStage(
         }
     }
 
+    LaunchedEffect(config.tire) {
+        if (isFirstTire) {
+            isFirstTire = false
+            activeTireTracker = config.tire
+            previousTireOption = config.tire
+            tireSwapProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        previousTireOption = activeTireTracker
+        activeTireTracker = config.tire
+        val tireTag = when (config.tire) {
+            TireOption.TIRE_ALL_ROUTE -> "OEM HIGHWAY"
+            TireOption.TIRE_ECO_ROLL -> "-8% DIESEL"
+            TireOption.TIRE_HEAVY_GRIP -> "+24% GRIP"
+            TireOption.TIRE_HIGH_SPEED -> "+2.5 KM/H"
+        }
+        swapCallout = "${config.tire.shortLabel} · $tireTag" to config.tire.rimAccent
+        launch { MeridianAudioManager.playSfx(GameSfx.WRENCH_INSTALL) }
+        // Synchronized workshop micro-lift across tractor & trailer fifth-wheel
+        launch {
+            suspensionBounceDp.animateTo(-2.5f, tween(130, easing = FastOutSlowInEasing))
+            delay(460)
+            suspensionBounceDp.animateTo(1.3f, tween(90))
+            suspensionBounceDp.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 270f))
+        }
+        launch {
+            tireSwapProgress.snapTo(0f)
+            tireSwapProgress.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+        }
+        launch {
+            delay(450)
+            tireTorqueFlash.snapTo(1f)
+            tireTorqueFlash.animateTo(0f, tween(520, easing = FastOutSlowInEasing))
+        }
+        delay(1750)
+        if (swapCallout?.first?.startsWith(config.tire.shortLabel) == true) {
+            swapCallout = null
+        }
+    }
+
+    LaunchedEffect(config.engine) {
+        if (isFirstEngine) {
+            isFirstEngine = false
+            previousEngineHp = config.engine.hp
+            exhaustStackProgress.snapTo(if (config.engine.hp >= 640) 1f else 0f)
+            return@LaunchedEffect
+        }
+        val upgrading = config.engine.hp >= previousEngineHp
+        val hpDelta = abs(config.engine.hp - previousEngineHp)
+        isEngineUpgrade = upgrading
+        previousEngineHp = config.engine.hp
+
+        val engineCalloutColor = when {
+            !upgrading -> MaritimeCyan
+            config.engine.hp >= 640 -> Color(0xFFFF7043)
+            else -> HighwayAmber
+        }
+        val calloutText = if (upgrading) {
+            "${config.engine.shortLabel} · +$hpDelta HP UPGRADE"
+        } else {
+            "${config.engine.shortLabel} · ECO TUNED"
+        }
+        swapCallout = calloutText to engineCalloutColor
+        launch {
+            MeridianAudioManager.playSfx(
+                if (upgrading) GameSfx.AIR_BRAKE_DISPATCH else GameSfx.WRENCH_INSTALL,
+            )
+        }
+        launch {
+            exhaustStackProgress.animateTo(
+                targetValue = if (config.engine.hp >= 640) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 215f),
+            )
+        }
+        if (upgrading && config.engine.hp >= 640) {
+            launch {
+                delay(210)
+                exhaustPuffProgress.snapTo(0f)
+                exhaustPuffProgress.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+                exhaustPuffProgress.snapTo(0f)
+            }
+        }
+        // Temporary 1.5s auto-dissolving hood X-ray engine cutaway
+        launch {
+            engineXrayAlpha.snapTo(0f)
+            engineXrayAlpha.animateTo(0.92f, tween(210, easing = FastOutSlowInEasing))
+            delay(910)
+            engineXrayAlpha.animateTo(0f, tween(390, easing = FastOutSlowInEasing))
+        }
+        launch {
+            if (upgrading) {
+                suspensionBounceDp.animateTo(2.4f, tween(75))
+                suspensionBounceDp.animateTo(-1.1f, tween(95))
+                suspensionBounceDp.animateTo(0f, spring(dampingRatio = 0.60f, stiffness = 270f))
+            } else {
+                suspensionBounceDp.animateTo(-0.9f, tween(110))
+                suspensionBounceDp.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 230f))
+            }
+        }
+        if (upgrading) {
+            launch {
+                headlightBoost.snapTo(0.58f)
+                headlightBoost.animateTo(0f, tween(480))
+            }
+        }
+        delay(1750)
+        if (swapCallout?.first?.startsWith(config.engine.shortLabel) == true) {
+            swapCallout = null
+        }
+    }
+
     // Animate hitching, detaching, and live trailer swaps with realistic air-brake SFX + physics
     LaunchedEffect(targetTrailerSprite?.equipmentType, isDetached) {
         if (isFirstComposition) {
@@ -293,12 +432,32 @@ fun ModularRigStage(
         }
     }
 
-    val liveryPair = VEHICLE_LIVERY_PRESETS.getOrElse(config.liveryIndex) { VEHICLE_LIVERY_PRESETS.first() }
+    val liveryPreset = VEHICLE_LIVERY_DETAILS.getOrElse(config.liveryIndex) { VEHICLE_LIVERY_DETAILS.first() }
+    val targetLiveryColor = resolveLiveryAccent(config.liveryIndex, headSprite.brandAccent)
     val animLivery by animateColorAsState(
-        targetValue = liveryPair.second,
+        targetValue = targetLiveryColor,
         animationSpec = tween(300),
         label = "rig_livery",
     )
+
+    LaunchedEffect(config.liveryIndex) {
+        if (isFirstLivery) {
+            isFirstLivery = false
+            return@LaunchedEffect
+        }
+        val paintLabel = "${liveryPreset.name.uppercase(Locale.US)} · ${liveryPreset.finishTag.uppercase(Locale.US)}"
+        swapCallout = paintLabel to targetLiveryColor
+        launch { MeridianAudioManager.playSfx(GameSfx.WRENCH_INSTALL) }
+        launch {
+            paintSweepProgress.snapTo(0f)
+            paintSweepProgress.animateTo(1f, tween(680, easing = FastOutSlowInEasing))
+            paintSweepProgress.snapTo(0f)
+        }
+        delay(1750)
+        if (swapCallout?.first == paintLabel) {
+            swapCallout = null
+        }
+    }
     val engineCoreColor by animateColorAsState(
         targetValue = when {
             config.engine.hp >= 700 -> Color(0xFFFF6D3B)
@@ -316,17 +475,34 @@ fun ModularRigStage(
         label = "rig_camera_framing",
     )
 
-    // Continuous alive studio telemetry: diesel idle micro-vibration + CAD wind tunnel phase
+    // Continuous alive studio telemetry: HP-scaled diesel idle micro-vibration + CAD wind tunnel phase
+    val idleTargetAmp by animateFloatAsState(
+        targetValue = when {
+            config.engine.hp >= 750 -> 0.85f
+            config.engine.hp >= 640 -> 0.72f
+            config.engine.hp >= 520 -> 0.58f
+            else -> 0.42f
+        },
+        animationSpec = tween(260),
+        label = "diesel_idle_amp",
+    )
+    val idleCycleMs = when {
+        config.engine.hp >= 750 -> 130
+        config.engine.hp >= 640 -> 155
+        config.engine.hp >= 520 -> 185
+        else -> 220
+    }
     val infinite = rememberInfiniteTransition(label = "rig_idle")
-    val idleBob by infinite.animateFloat(
-        initialValue = -0.7f,
-        targetValue = 0.7f,
+    val idleUnitBob by infinite.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (config.engine.hp >= 650) 140 else 190, easing = LinearEasing),
+            animation = tween(idleCycleMs, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "diesel_idle_bob",
     )
+    val idleBob = idleUnitBob * idleTargetAmp
     val windPhase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 72f,
@@ -565,10 +741,13 @@ fun ModularRigStage(
                 )
             }
 
+            val headPainter = paintedHeadBmp?.let { remember(it) { BitmapPainter(it) } }
+                ?: painterResource(headSprite.drawableRes)
+
             // 2B. Mirrored Showroom Floor Reflections (faded inverted sprites beneath floorY)
             if (stretchPx <= 0.5f) {
                 Image(
-                    painter = painterResource(headSprite.drawableRes),
+                    painter = headPainter,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
                     modifier = Modifier
@@ -588,7 +767,7 @@ fun ModularRigStage(
                 )
             } else {
                 Image(
-                    painter = painterResource(headSprite.drawableRes),
+                    painter = headPainter,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
                     modifier = Modifier
@@ -603,7 +782,7 @@ fun ModularRigStage(
                         },
                 )
                 Image(
-                    painter = painterResource(headSprite.drawableRes),
+                    painter = headPainter,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
                     modifier = Modifier
@@ -658,7 +837,7 @@ fun ModularRigStage(
             // 2C. TRACTOR HEAD (Layer 1 — rear frame & fifth-wheel anchored; front cab telescopes on 8×4)
             if (stretchPx <= 0.5f) {
                 Image(
-                    painter = painterResource(headSprite.drawableRes),
+                    painter = headPainter,
                     contentDescription = headSprite.displayName,
                     contentScale = ContentScale.FillBounds,
                     modifier = Modifier
@@ -674,7 +853,7 @@ fun ModularRigStage(
             } else {
                 val headY = (headTopPx + idleBobPx + suspensionPx).roundToInt()
                 Image(
-                    painter = painterResource(headSprite.drawableRes),
+                    painter = headPainter,
                     contentDescription = headSprite.displayName,
                     contentScale = ContentScale.FillBounds,
                     modifier = Modifier
@@ -684,7 +863,7 @@ fun ModularRigStage(
                         .clip(leftSplitShape),
                 )
                 Image(
-                    painter = painterResource(headSprite.drawableRes),
+                    painter = headPainter,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
                     modifier = Modifier
@@ -695,7 +874,7 @@ fun ModularRigStage(
                 )
             }
 
-            // 2C-bis. Dynamic Hardware Overlays (Fuel Tank Module + Extra Chassis Axles & Mudguards)
+            // 2C-bis. Dynamic Hardware Overlays (Fuel Tank + Chassis Axles + Tires + Powertrain Visuals)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawFuelTankOverlay(
                     anchors = headSprite.chassisAnchors,
@@ -726,7 +905,65 @@ fun ModularRigStage(
                     chassis = config.chassis,
                     lockFlash = chassisLockFlash.value,
                     showCadOverlay = showCadOverlay,
+                    tireOption = config.tire,
+                    tireSwapProgress = tireSwapProgress.value,
+                    tireTorqueFlash = tireTorqueFlash.value,
                 )
+                drawBaseAxleTireOverlays(
+                    anchors = headSprite.chassisAnchors,
+                    headLeftPx = headLeftPx,
+                    headTopPx = headTopPx,
+                    headW = headW,
+                    headH = headH,
+                    floorY = floorY,
+                    suspensionPx = suspensionPx,
+                    idleBobPx = idleBobPx,
+                    fourthAxleProgress = fourthAxleProgress.value,
+                    thirdAxleProgress = thirdAxleProgress.value,
+                    activeTire = config.tire,
+                    previousTire = previousTireOption,
+                    tireSwapProgress = tireSwapProgress.value,
+                    tireTorqueFlash = tireTorqueFlash.value,
+                )
+                drawPowertrainVisuals(
+                    anchors = headSprite.chassisAnchors,
+                    headLeftPx = headLeftPx,
+                    headTopPx = headTopPx,
+                    headW = headW,
+                    headH = headH,
+                    suspensionPx = suspensionPx,
+                    idleBobPx = idleBobPx,
+                    fourthAxleProgress = fourthAxleProgress.value,
+                    engine = config.engine,
+                    exhaustStackProgress = exhaustStackProgress.value,
+                    exhaustPuffProgress = exhaustPuffProgress.value,
+                    engineXrayAlpha = engineXrayAlpha.value,
+                    isEngineUpgrade = isEngineUpgrade,
+                )
+
+                // Spray-booth clearcoat shimmer sweep across newly painted cab sheetmetal
+                val sweep = paintSweepProgress.value
+                if (sweep > 0.01f && sweep < 0.99f) {
+                    val cabLeft = headLeftPx + headW * 0.55f + stretchPx
+                    val cabTop = headTopPx + idleBobPx + suspensionPx + headH * 0.08f
+                    val cabW = headW * 0.43f
+                    val cabH = headH * 0.66f
+                    val bandCenterX = cabLeft + cabW * (sweep * 1.4f - 0.2f)
+                    val bandHalfW = cabW * 0.26f
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            0.0f to Color.Transparent,
+                            0.42f to targetLiveryColor.copy(alpha = 0.20f),
+                            0.50f to Color.White.copy(alpha = 0.46f),
+                            0.58f to targetLiveryColor.copy(alpha = 0.20f),
+                            1.0f to Color.Transparent,
+                            start = Offset(bandCenterX - bandHalfW, cabTop),
+                            end = Offset(bandCenterX + bandHalfW, cabTop + cabH),
+                        ),
+                        topLeft = Offset(cabLeft, cabTop),
+                        size = Size(cabW, cabH),
+                    )
+                }
             }
 
             // 2D. SEMI-TRAILER (Layer 2 — glides in horizontally and docks over fifth-wheel!)
@@ -970,12 +1207,22 @@ fun ModularRigStage(
                         letterSpacing = 0.6.sp,
                     )
                 }
-                Text(
-                    text = "${specs.horsepower} HP • ${specs.torqueNm} Nm • ${config.chassis.shortLabel}",
-                    color = engineCoreColor,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ManufacturerLogoBadge(
+                        manufacturerId = headSprite.manufacturerId,
+                        size = 18.dp,
+                        ringColor = animLivery,
+                    )
+                    Text(
+                        text = "${specs.horsepower} HP • ${specs.torqueNm} Nm • ${config.chassis.shortLabel}",
+                        color = engineCoreColor,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
             }
         }
 
@@ -994,6 +1241,11 @@ fun ModularRigStage(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.weight(1f),
             ) {
+                ManufacturerLogoBadge(
+                    manufacturerId = headSprite.manufacturerId,
+                    size = 18.dp,
+                    ringColor = animLivery,
+                )
                 Box(
                     modifier = Modifier
                         .size(7.dp)
@@ -1006,7 +1258,7 @@ fun ModularRigStage(
                     } else {
                         val len = activeTrailer?.combinedLengthMeters?.let { " • ${it}m" } ?: ""
                         val oem = trailerSpec?.oemName ?: activeTrailer?.oemLabel ?: config.equipmentType.displayName
-                        "$oem$len • ${liveryPair.first}"
+                        "$oem$len • ${liveryPreset.name}"
                     },
                     color = if (isDetached) HighwayAmber else InkWhite,
                     fontSize = 9.5.sp,

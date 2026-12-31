@@ -101,12 +101,15 @@ import com.example.ui.components.ConfirmSpendDialog
 import com.example.ui.components.GameActionButton
 import com.example.ui.components.GameSectionStrip
 import com.example.ui.components.GameSteelButton
+import com.example.ui.components.ManufacturerLogoBadge
 import com.example.ui.components.MeridianAsyncImage
 import com.example.ui.components.PlateStampDialog
 import com.example.ui.components.SpendDetailLine
 import com.example.ui.components.TruckBlueprintStage
+import com.example.ui.components.VEHICLE_LIVERY_DETAILS
 import com.example.ui.components.VEHICLE_LIVERY_PRESETS
 import com.example.ui.components.gameCockpitBackground
+import com.example.ui.components.resolveLiveryAccent
 import com.example.ui.components.studioRenderFor
 import com.example.ui.theme.CriticalCoral
 import com.example.ui.theme.ElevatedCard
@@ -185,6 +188,7 @@ fun FleetScreen(
     val divisionFleet = uiState.divisionFleet
     var view by remember { mutableStateOf(GarageView.HUB) }
     var selectedUnitId by remember { mutableStateOf<String?>(null) }
+    var initialWorkshopTab by remember { mutableStateOf(WorkshopTab.TRAILER) }
     var unitToSell by remember { mutableStateOf<FleetUnit?>(null) }
     var showCheckDConfirm by remember { mutableStateOf<FleetUnit?>(null) }
     var pendingCheckA by remember { mutableStateOf<FleetUnit?>(null) }
@@ -212,7 +216,10 @@ fun FleetScreen(
                 onOpenList = { view = GarageView.LIST },
                 onOpenShop = onOpenShop,
                 onOpenMaintenance = { view = GarageView.MAINTENANCE_BOOK },
-                onOpenLivery = { view = GarageView.LIVERY_STUDIO },
+                onOpenLivery = {
+                    initialWorkshopTab = WorkshopTab.TRAILER
+                    view = GarageView.LIVERY_STUDIO
+                },
             )
 
             GarageView.LIST -> GarageFleetTable(
@@ -252,7 +259,15 @@ fun FleetScreen(
                         onCheckA = { pendingCheckA = unit },
                         onRequestCheckD = { showCheckDConfirm = unit },
                         onRestDriver = { onRestDriver(unit.id) },
-                        onConfigure = { view = GarageView.LIVERY_STUDIO },
+                        onUpdateLivery = { livIdx -> onUpdateLivery(unit.id, livIdx) },
+                        onConfigure = {
+                            initialWorkshopTab = WorkshopTab.TRAILER
+                            view = GarageView.LIVERY_STUDIO
+                        },
+                        onOpenPaintStudio = {
+                            initialWorkshopTab = WorkshopTab.PAINT_PLATE
+                            view = GarageView.LIVERY_STUDIO
+                        },
                         onRequestSell = { unitToSell = unit },
                     )
                 }
@@ -274,6 +289,7 @@ fun FleetScreen(
             GarageView.LIVERY_STUDIO -> GarageLiveryStudio(
                 divisionFleet = divisionFleet.ifEmpty { uiState.fleet },
                 initialUnitId = selectedUnitId,
+                initialTab = initialWorkshopTab,
                 currentCash = uiState.cash,
                 accent = activeDiv.accent,
                 ownedTrailers = uiState.trailers,
@@ -782,6 +798,7 @@ private fun GarageFleetTable(
                 }
             }
         } else {
+            val templatesById = remember { WorldCatalog.templates.associateBy { it.modelId } }
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 8.dp),
@@ -792,7 +809,8 @@ private fun GarageFleetTable(
                         unit.wearPct < 45 -> HighwayAmber
                         else -> CriticalCoral
                     }
-                    val liveryColor = LIVERY_PRESETS.getOrElse(unit.liveryIndex) { LIVERY_PRESETS.first() }.second
+                    val tpl = templatesById[unit.templateId]
+                    val liveryColor = resolveLiveryAccent(unit.liveryIndex, activeDiv.accent)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -802,24 +820,17 @@ private fun GarageFleetTable(
                             .testTag("fleet_row_${unit.callsign}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Category / Livery Badge + Model / Callsign
+                        // Manufacturer Logo + Livery Ring + Model / Callsign
                         Row(
                             modifier = Modifier.weight(1.65f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(liveryColor),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "${unit.deliveriesCompleted + 1}",
-                                    style = MonoSmall.copy(color = InkDark, fontWeight = FontWeight.Bold, fontSize = 10.sp),
-                                )
-                            }
+                            ManufacturerLogoBadge(
+                                manufacturerId = tpl?.manufacturerId,
+                                size = 30.dp,
+                                ringColor = liveryColor,
+                            )
                             Column {
                                 Text(
                                     text = unit.modelName,
@@ -984,10 +995,13 @@ private fun GarageUnitDetails(
     onCheckA: () -> Unit,
     onRequestCheckD: () -> Unit,
     onRestDriver: () -> Unit,
+    onUpdateLivery: (Int) -> Unit,
     onConfigure: () -> Unit,
+    onOpenPaintStudio: () -> Unit,
     onRequestSell: () -> Unit,
 ) {
-    val liveryColor = LIVERY_PRESETS.getOrElse(unit.liveryIndex) { LIVERY_PRESETS.first() }.second
+    val liveryPreset = VEHICLE_LIVERY_DETAILS.getOrElse(unit.liveryIndex) { VEHICLE_LIVERY_DETAILS.first() }
+    val liveryColor = resolveLiveryAccent(unit.liveryIndex, unit.mode.accent)
     val wearColor = when {
         unit.wearPct < 18 -> SignalEmerald
         unit.wearPct < 45 -> HighwayAmber
@@ -1115,12 +1129,10 @@ private fun GarageUnitDetails(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(liveryColor)
-                            .border(1.dp, Color.White, CircleShape),
+                    ManufacturerLogoBadge(
+                        manufacturerId = tpl?.manufacturerId,
+                        size = 24.dp,
+                        ringColor = liveryColor,
                     )
                     Text(
                         text = "${unit.modelName} / ${unit.callsign}",
@@ -1128,6 +1140,8 @@ private fun GarageUnitDetails(
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = InkWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
@@ -1224,6 +1238,95 @@ private fun GarageUnitDetails(
                     }
                 }
             }
+        }
+
+        // Quick 1-Tap Paint Booth Bar (live metallic cab repainting anytime — even en route!)
+        if (unit.mode == TransportMode.ROAD) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF08101E))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "CAB PAINT · ${liveryPreset.name.uppercase(Locale.US)}",
+                        style = MonoSmall.copy(
+                            color = liveryColor,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 0.8.sp,
+                        ),
+                    )
+                    Surface(
+                        onClick = onOpenPaintStudio,
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF13223A),
+                        border = BorderStroke(1.dp, Color(0xFFB388FF).copy(alpha = 0.55f)),
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Text(
+                            text = "PAINT STUDIO",
+                            style = MonoSmall.copy(
+                                color = Color(0xFFB388FF),
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            ),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VEHICLE_LIVERY_DETAILS.forEachIndexed { idx, preset ->
+                        val isSel = unit.liveryIndex == idx
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        0.0f to preset.paintColor.copy(alpha = 0.82f),
+                                        0.35f to Color.White.copy(alpha = 0.45f),
+                                        0.62f to preset.paintColor,
+                                        1.0f to Color(0xFF050810),
+                                    ),
+                                )
+                                .border(
+                                    width = if (isSel) 2.2.dp else 1.dp,
+                                    color = if (isSel) Color.White else Color.White.copy(alpha = 0.28f),
+                                    shape = CircleShape,
+                                )
+                                .clickable { onUpdateLivery(idx) }
+                                .testTag("quick_paint_swatch_$idx"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (preset.isFactoryOem) {
+                                Text(
+                                    text = "OEM",
+                                    style = MonoSmall.copy(
+                                        color = InkWhite,
+                                        fontSize = 7.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = HairlineBorder)
         }
 
         // Financial Performance Ledger (mirrors Playrion middle-left blue ledger)
@@ -1477,6 +1580,7 @@ private fun GarageMaintenanceBook(
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(SignalEmerald))
 
+        val maintenanceTemplatesById = remember { WorldCatalog.templates.associateBy { it.modelId } }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(14.dp),
@@ -1488,6 +1592,8 @@ private fun GarageMaintenanceBook(
                     unit.wearPct < 45 -> HighwayAmber
                     else -> CriticalCoral
                 }
+                val unitTpl = maintenanceTemplatesById[unit.templateId]
+                val liveryColor = resolveLiveryAccent(unit.liveryIndex, unit.mode.accent)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1502,9 +1608,20 @@ private fun GarageMaintenanceBook(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
-                            Text("${unit.callsign} • ${unit.modelName}", fontFamily = SpaceGroteskFont, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = InkWhite)
-                            Text("Age ${String.format(Locale.US, "%.2f", unit.ageRating)}/5 • Incidents ${unit.incidentsCount}", style = MonoSmall.copy(color = InkSecondary, fontSize = 9.5.sp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            ManufacturerLogoBadge(
+                                manufacturerId = unitTpl?.manufacturerId,
+                                size = 26.dp,
+                                ringColor = liveryColor,
+                            )
+                            Column {
+                                Text("${unit.callsign} • ${unit.modelName}", fontFamily = SpaceGroteskFont, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = InkWhite)
+                                Text("Age ${String.format(Locale.US, "%.2f", unit.ageRating)}/5 • Incidents ${unit.incidentsCount}", style = MonoSmall.copy(color = InkSecondary, fontSize = 9.5.sp))
+                            }
                         }
                         Text("WEAR ${String.format(Locale.US, "%.1f", unit.wearPct)}%", style = MonoMedium.copy(color = wearColor, fontWeight = FontWeight.Bold, fontSize = 12.sp))
                     }
@@ -1544,6 +1661,7 @@ private fun GarageMaintenanceBook(
 private fun GarageLiveryStudio(
     divisionFleet: List<FleetUnit>,
     initialUnitId: String?,
+    initialTab: WorkshopTab = WorkshopTab.TRAILER,
     currentCash: Double,
     accent: Color,
     ownedTrailers: List<com.example.game.OwnedTrailer> = emptyList(),
@@ -1603,7 +1721,14 @@ private fun GarageLiveryStudio(
             ),
         )
     }
-    var activeWorkshopTab by remember(unit.mode) { mutableStateOf(WorkshopTab.TRAILER) }
+    val availableTabs = if (unit.mode == TransportMode.ROAD) {
+        WorkshopTab.entries
+    } else {
+        listOf(WorkshopTab.TRAILER, WorkshopTab.PAINT_PLATE)
+    }
+    var activeWorkshopTab by remember(unit.mode, initialTab) {
+        mutableStateOf(if (initialTab in availableTabs) initialTab else WorkshopTab.TRAILER)
+    }
     var showXrayStage by remember(unit.mode) { mutableStateOf(unit.mode == TransportMode.ROAD) }
     var showPlateDialog by remember { mutableStateOf(false) }
     var showConfirmUpgrade by remember { mutableStateOf(false) }
@@ -1642,13 +1767,8 @@ private fun GarageLiveryStudio(
                 normalizedDraftPlate != unit.displayPlate
             ))
     val onlyPaintChange = hasChanges && swapCost <= 0.0
-    val availableTabs = if (unit.mode == TransportMode.ROAD) {
-        WorkshopTab.entries
-    } else {
-        listOf(WorkshopTab.TRAILER, WorkshopTab.PAINT_PLATE)
-    }
     val availableRigs = remember(unit.mode) { EquipmentType.forMode(unit.mode) }
-    val liveryColor = VEHICLE_LIVERY_PRESETS.getOrElse(draftConfig.liveryIndex) { VEHICLE_LIVERY_PRESETS.first() }.second
+    val liveryColor = resolveLiveryAccent(draftConfig.liveryIndex, accent)
 
     Column(
         modifier = Modifier
@@ -1711,7 +1831,7 @@ private fun GarageLiveryStudio(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         IconButton(onClick = onBack) {
                             Box(
                                 modifier = Modifier
@@ -1724,6 +1844,11 @@ private fun GarageLiveryStudio(
                                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = InkWhite, modifier = Modifier.size(18.dp))
                             }
                         }
+                        ManufacturerLogoBadge(
+                            manufacturerId = tpl?.manufacturerId,
+                            size = 24.dp,
+                            ringColor = liveryColor,
+                        )
                         Column {
                             Text(
                                 text = "TUNING & MECHANICS BAY",
@@ -2226,16 +2351,22 @@ private fun GarageLiveryStudio(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(VEHICLE_LIVERY_PRESETS.indices.toList(), key = { "liv_$it" }) { idx ->
-                            val (name, color) = VEHICLE_LIVERY_PRESETS[idx]
+                        items(VEHICLE_LIVERY_DETAILS.indices.toList(), key = { "liv_$it" }) { idx ->
+                            val preset = VEHICLE_LIVERY_DETAILS[idx]
+                            val cardAccent = if (preset.isFactoryOem) accent else preset.uiAccent
                             GamePartTile(
-                                badge = "PAINT LIVERY",
-                                title = name,
-                                metric = "Cab Stripe & Trailer Finish",
-                                sub = if (unit.liveryIndex == idx) "Current Coat" else "Tap to Preview",
-                                priceTag = "FREE",
-                                accent = color,
+                                badge = if (preset.isFactoryOem) "OEM STOCK" else "CAB PAINT",
+                                title = preset.name,
+                                metric = preset.finishTag,
+                                sub = when {
+                                    unit.liveryIndex == idx -> "Current Coat"
+                                    isMoving -> "Instant En-Route Repaint"
+                                    else -> "Tap to Preview"
+                                },
+                                priceTag = if (preset.isFactoryOem) "OEM" else "FREE",
+                                accent = cardAccent,
                                 selected = draftConfig.liveryIndex == idx,
+                                paintSwatch = preset.paintColor,
                                 onClick = { draftConfig = draftConfig.copy(liveryIndex = idx) },
                             )
                         }

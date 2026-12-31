@@ -1501,7 +1501,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val updatedFleet = s.fleet.map {
                 if (it.id == unitId) {
                     it.copy(
-                        liveryIndex = config.liveryIndex.coerceIn(0, 4),
+                        liveryIndex = config.liveryIndex.coerceIn(0, 7),
                         cargoConfig = safeEq.name,
                         isBobtail = if (changingTrailer) false else it.isBobtail,
                         payloadTons = nextPayload,
@@ -1590,7 +1590,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { s ->
             val next = s.copy(
                 fleet = s.fleet.map {
-                    if (it.id == unitId) it.copy(liveryIndex = liveryIndex.coerceIn(0, 4)) else it
+                    if (it.id == unitId) it.copy(liveryIndex = liveryIndex.coerceIn(0, 7)) else it
                 },
                 lastToast = "Livery paint scheme updated.",
             )
@@ -1698,7 +1698,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 currentHubCode = safeHubCode,
                 driverName = WorldCatalog.pickDriverName(idNum),
                 purchasePrice = totalPrice,
-                liveryIndex = normalizedCfg.liveryIndex.coerceIn(0, 4),
+                liveryIndex = normalizedCfg.liveryIndex.coerceIn(0, 7),
                 cargoConfig = safeEquipment.name,
                 chassis = if (template.mode == TransportMode.ROAD) normalizedCfg.chassis else template.defaultChassis,
                 engine = if (template.mode == TransportMode.ROAD) normalizedCfg.engine else template.defaultEngine,

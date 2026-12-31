@@ -504,12 +504,14 @@ fun ShowroomPartCard(
     selected: Boolean,
     thumbnailRes: Int? = null,
     thumbnailFit: Boolean = false,
+    paintSwatch: Color? = null,
     badgePill: String? = null,
     testTag: String? = null,
     onClick: () -> Unit,
 ) {
     val borderColor = if (selected) accent else ShowroomHairline
     val bgColor = if (selected) Color(0xFF131F32) else ShowroomElevated
+    val hasVisualWell = thumbnailRes != null || paintSwatch != null
 
     Surface(
         onClick = onClick,
@@ -523,15 +525,17 @@ fun ShowroomPartCard(
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top visual spotlight well (for real photos/sprites) or sleek accent band
+            // Top visual spotlight well (for real photos/sprites or metallic paint sample) or sleek accent band
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(if (thumbnailRes != null) 0.48f else 0.14f)
+                    .weight(if (hasVisualWell) 0.48f else 0.14f)
                     .background(
                         Brush.verticalGradient(
                             if (thumbnailRes != null) {
                                 listOf(Color(0xFF0A111D), Color(0xFF152236))
+                            } else if (paintSwatch != null) {
+                                listOf(Color(0xFF0B1320), paintSwatch.copy(alpha = 0.24f))
                             } else {
                                 listOf(accent.copy(alpha = if (selected) 0.34f else 0.14f), Color.Transparent)
                             },
@@ -558,6 +562,27 @@ fun ShowroomPartCard(
                                     0.72f to Color.Transparent,
                                     1.0f to bgColor.copy(alpha = 0.90f),
                                 ),
+                            ),
+                    )
+                } else if (paintSwatch != null) {
+                    // Automotive glossy speed-shape paint sample pill
+                    Box(
+                        modifier = Modifier
+                            .width(92.dp)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    0.0f to paintSwatch.copy(alpha = 0.72f),
+                                    0.35f to Color.White.copy(alpha = 0.55f),
+                                    0.55f to paintSwatch,
+                                    1.0f to Color(0xFF060A12).copy(alpha = 0.85f),
+                                ),
+                            )
+                            .border(
+                                1.2.dp,
+                                if (selected) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.28f),
+                                RoundedCornerShape(100.dp),
                             ),
                     )
                 }

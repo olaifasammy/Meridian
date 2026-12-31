@@ -44,6 +44,17 @@ data class RigChassisAnchors(
     val chassisSplitX: Float,
     /** Normalized frame stretch added ahead of chassisSplitX in 8×4 (1 axle bay). */
     val ballastStretchRatio: Float,
+    /** Exact upper rear cab wall X (0..1) for compact V8 vertical exhaust stacks. */
+    val cabRearWallX: Float,
+    /** Lower front radiator grille edge X and vertical slot span (0..1) above headlamps. */
+    val grilleX: Float,
+    val grilleTopY: Float,
+    val grilleBottomY: Float,
+    /** Normalized lower-cowl engine bay box (0..1) directly above front steer wheel arch for brief X-ray cutaway. */
+    val hoodX: Float,
+    val hoodY: Float,
+    val hoodW: Float,
+    val hoodH: Float,
 )
 
 data class RigHeadSprite(
@@ -125,6 +136,14 @@ object RigSpriteLibrary {
                 forwardPusherAxleX = 0.334f,
                 chassisSplitX = 0.435f,
                 ballastStretchRatio = 0.180f,
+                cabRearWallX = 0.568f,
+                grilleX = 0.990f,
+                grilleTopY = 0.540f,
+                grilleBottomY = 0.720f,
+                hoodX = 0.655f,
+                hoodY = 0.565f,
+                hoodW = 0.235f,
+                hoodH = 0.135f,
             ),
         ),
         "mercedes" to RigHeadSprite(
@@ -152,6 +171,14 @@ object RigSpriteLibrary {
                 forwardPusherAxleX = 0.331f,
                 chassisSplitX = 0.425f,
                 ballastStretchRatio = 0.168f,
+                cabRearWallX = 0.594f,
+                grilleX = 0.990f,
+                grilleTopY = 0.535f,
+                grilleBottomY = 0.715f,
+                hoodX = 0.665f,
+                hoodY = 0.570f,
+                hoodW = 0.235f,
+                hoodH = 0.135f,
             ),
         ),
         "scania" to RigHeadSprite(
@@ -179,6 +206,14 @@ object RigSpriteLibrary {
                 forwardPusherAxleX = 0.405f,
                 chassisSplitX = 0.488f,
                 ballastStretchRatio = 0.156f,
+                cabRearWallX = 0.603f,
+                grilleX = 0.980f,
+                grilleTopY = 0.530f,
+                grilleBottomY = 0.700f,
+                hoodX = 0.675f,
+                hoodY = 0.560f,
+                hoodW = 0.230f,
+                hoodH = 0.135f,
             ),
         ),
         "man" to RigHeadSprite(
@@ -206,6 +241,14 @@ object RigSpriteLibrary {
                 forwardPusherAxleX = 0.351f,
                 chassisSplitX = 0.440f,
                 ballastStretchRatio = 0.165f,
+                cabRearWallX = 0.578f,
+                grilleX = 0.974f,
+                grilleTopY = 0.525f,
+                grilleBottomY = 0.690f,
+                hoodX = 0.655f,
+                hoodY = 0.565f,
+                hoodW = 0.235f,
+                hoodH = 0.135f,
             ),
         ),
     )

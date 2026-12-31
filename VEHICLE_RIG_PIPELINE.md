@@ -62,6 +62,10 @@ for p in sorted(glob.glob("app/src/main/res/drawable/rig_*.webp")):
    - Set `forwardPusherAxleX = rearWheelX + tireDiameterW * 1.07f` (clean mudguard gap ahead of baked rear drive tire).
    - Set `ballastStretchRatio = tireDiameterW * 1.07f`.
    - Choose `chassisSplitX` right past `forwardPusherAxleX + tireHalfW * 1.05f` on a flat open rail column where no cab or exhaust tower sits above `railTopY` (so `8×4` telescoping creates zero visual seams).
+5. **Powertrain Anchors (`cabRearWallX`, `grilleX`, `grilleTopY`, `grilleBottomY`, `hoodX`, `hoodY`, `hoodW`, `hoodH`)**:
+   - `cabRearWallX`: leftmost solid sheetmetal X along `y = 0.20..0.50` so `640+ HP` V8 chrome exhaust stacks hug the upper cab wall cleanly inside the trailer air gap (`<= 0.035 * headW`).
+   - `grilleX`, `grilleTopY`, `grilleBottomY`: front radiator intake vertical edge strictly above the headlight emitter (`headlightY`) and below the windshield.
+   - `hoodX`, `hoodY`, `hoodW`, `hoodH`: lower-cowl engine bay directly above the front steer wheel arch (`wheelCenterY - wheelRadiusRatio * 1.15f`) for the temporary `1.5s` engine-swap X-ray cutaway.
 
 ### Measurements Needed per Semi-Trailer
 1. **`wheelBottomY`**: Lowest opaque tire pixel (`y / h`) in the trailer axle zone.
@@ -100,3 +104,21 @@ Every `(Head, Trailer)` combination must satisfy **all three** invariants (using
    - New tractor trucks: add catalog entries in `WorldCatalog.kt` (`WorldCatalog.trucks`), verify `manufacturerId` matches `RigSpriteLibrary.headsByManufacturer`, and ensure any brand badge/theme helpers in `ShowroomComponents.kt` recognize the `manufacturerId`.
    - New trailer types: add enum/spec entries in `GameModels.kt` / `VehicleMechanics.kt` (`EquipmentType` and `RealTrailerCatalog`) and wire purchase prices in `StandaloneTrailerStore.kt`.
 4. **Verify**: Run a quick Python check over all `Heads × Trailers` combinations against the Section 3 invariants, then run `compile_applet`.
+
+---
+
+## 5. Regional Fleet Expansion Guide: Asian & American Trucks
+
+The existing anchor architecture (`RigHeadSprite` + `RigChassisAnchors`) is already brand- and silhouette-agnostic, so Asian and American trucks can achieve the exact same alignment as the 4 EU trucks if these regional rules are followed:
+
+### Asian Trucks (`Fuso`, `Hino`, `Isuzu`, `UD`, `Sinotruk`, `FAW`)
+1. **COE Architecture**: Most heavy Asian highway tractors share the flat European cab-over-engine (COE) layout—measure `wheelCenterY`, `fifthWheelXFraction`, `railTopY/BottomY`, `forwardPusherAxleX`, and `hoodX..hoodH` (under-cab cowl above the front steer arch) with the exact Section 2 script.
+2. **Cab-Back Air Snorkels & Lower Roofs**: Watch for rear-mounted vertical intake snorkels or lower cab heights; set `cabBackXFraction` to the leftmost solid edge of any cab-back snorkel, and keep `stackTop` below the cab roofline if the sprite has a lower flat-roof profile.
+
+### American Conventional ("Long-Nose") Trucks (`Peterbilt`, `Kenworth`, `Freightliner`, `Western Star`, `Mack`)
+1. **CRITICAL — Base Sprite Must Still Be 4×2**: Real US tractors are usually `6×4` tandems, so AI image generators will draw dual rear axles by default unless explicitly directed to render a **single rear axle (`4×2`) day-cab or sleeper chassis**. Always keep the base WebP as a `4×2` so runtime `6×2`, `6×4`, and `8×4` axle + frame transitions work without colliding with baked tandem tires.
+2. **Forward Engine Bay (`hoodX`, `hoodY`, `hoodW`, `hoodH`)**: Unlike Euro COE cabs, set `hoodX..hoodH` over the **actual forward engine hood** ahead of the windshield (`x ~ 0.72..0.93`, `y ~ 0.45..0.68`) and `grilleX/TopY/BottomY` along the tall vertical chrome front grille.
+3. **Long Wheelbase & `chassisSplitX`**: Long-nose tractors have wider aspect ratios (`~1.85–2.25`). Place `chassisSplitX` on a clean vertical rail column between `forwardPusherAxleX + tireHalfW * 1.05f` and the front sleeper/fuel-tank steps so `8×4` telescoping creates zero torn fairings or steps.
+4. **Baked Vertical Stacks & Fifth-Wheel Clearance**: If the US sprite already has vertical chrome stacks baked behind the sleeper/cab, set `cabBackXFraction` to the **leftmost solid edge of the stacks/cab** (ensuring `cabGap >= 0.08`), and add an optional `hasBakedExhaustStacks: Boolean = false` flag on `RigHeadSprite` so `drawPowertrainVisuals` suppresses duplicate procedural V8 stacks on trucks that already come with them.
+5. **Trailer Coupling Parity**: Keep `fifthWheelHeightFromBottom` scaled cleanly (`~0.31–0.34`) and verify all `Heads × Trailers` pairs against Section 3 (`saddleEmbed`, `cabGap >= 0.08`, `legClear >= 0.01`). Note that US sleepers with extra-long fifth-wheel overhangs may require calibrating `fifthWheelXFraction` slightly further forward on the rear frame to preserve `legClear`.
+

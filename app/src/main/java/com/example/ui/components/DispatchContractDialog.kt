@@ -747,17 +747,30 @@ private fun CompatibleDispatchUnitRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "${unit.callsign} • ${unit.modelName}",
-                    style = MonoMedium.copy(
-                        color = InkWhite,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                val unitTpl = remember(unit.templateId) {
+                    com.example.game.WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }
+                }
+                Row(
                     modifier = Modifier.weight(1f),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ManufacturerLogoBadge(
+                        manufacturerId = unitTpl?.manufacturerId,
+                        size = 18.dp,
+                        ringColor = resolveLiveryAccent(unit.liveryIndex, accent),
+                    )
+                    Text(
+                        text = "${unit.callsign} • ${unit.modelName}",
+                        style = MonoMedium.copy(
+                            color = InkWhite,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = if (atOrigin) "AT $originCode" else "AT ${unit.currentHubCode}",

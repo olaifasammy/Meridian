@@ -853,7 +853,25 @@ private fun WizardStepAssetAndLaunch(
                     MeridianAsyncImage(modelRes = tpl.mode.imageRes, contentDescription = tpl.modelName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(tpl.modelName, fontFamily = SpaceGroteskFont, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = InkWhite)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        com.example.ui.components.ManufacturerLogoBadge(
+                            manufacturerId = tpl.manufacturerId,
+                            size = 18.dp,
+                            ringColor = routeQuote.mode.accent,
+                        )
+                        Text(
+                            text = tpl.modelName,
+                            fontFamily = SpaceGroteskFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = InkWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Text("${tpl.defaultEquipment.shortLabel} • ${tpl.payloadTons.toInt()}t • ${tpl.cruiseSpeedKmh.toInt()} km/h", style = MonoSmall.copy(color = tpl.defaultEquipment.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold))
                 }
                 Column(horizontalAlignment = Alignment.End) {
