@@ -83,13 +83,14 @@ fun NativeGlobeCanvas(
     onZoomFactorChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val textMeasurer = rememberTextMeasurer()
     var centerLon by remember { mutableFloatStateOf(7f) }
     var centerLat by remember { mutableFloatStateOf(49f) }
     var scaleFactor by remember { mutableFloatStateOf(1.0f) }
 
     // Reusable single bitmap + pixel buffer (prevents OOM / GC thrash during zoom/drag!)
-    val sphereSize = 220
+    val sphereSize = 320
     val sphereBitmap = remember {
         Bitmap.createBitmap(sphereSize, sphereSize, Bitmap.Config.ARGB_8888)
     }
@@ -123,42 +124,84 @@ fun NativeGlobeCanvas(
                 "https://unpkg.com/three-globe@2.31.1/example/img/earth-blue-marble.jpg",
                 "https://cdn.jsdelivr.net/npm/three-globe@2.31.1/example/img/earth-blue-marble.jpg",
             )
-            for (u in urls) {
-                val bmp = runCatching {
-                    val conn = URL(u).openConnection().apply {
-                        connectTimeout = 5000
-                        readTimeout = 7000
+                    // Check bundled asset first, then cache, then network
+                    val file = java.io.File(context.filesDir, "earth_bluemarble_cache.jpg")
+                    var decoded: Bitmap? = null
+                    if (decoded == null) {
+                        decoded = runCatching {
+                            context.assets.open("earth_blue_marble.jpg").use { stream ->
+                                val opts = BitmapFactory.Options().apply {
+                                    inPreferredConfig = Bitmap.Config.RGB_565
+                                }
+                                BitmapFactory.decodeStream(stream, null, opts)
+                            }
+                        }.getOrNull()
                     }
-                    conn.getInputStream().use { stream ->
-                        val opts = BitmapFactory.Options().apply {
-                            inSampleSize = 4
-                            inPreferredConfig = Bitmap.Config.RGB_565
+                    if (decoded == null && file.exists() && file.length() > 8000) {
+                        decoded = runCatching {
+                            val opts = BitmapFactory.Options().apply {
+                                inPreferredConfig = Bitmap.Config.RGB_565
+                            }
+                            BitmapFactory.decodeFile(file.absolutePath, opts)
+                        }.getOrNull()
+                    }
+                    if (decoded == null) {
+                        for (u in urls) {
+                            val bytes = runCatching {
+                                val conn = URL(u).openConnection().apply {
+                                    connectTimeout = 8000
+                                    readTimeout = 10000
+                                }
+                                conn.getInputStream().use { it.readBytes() }
+                            }.getOrNull()
+                            if (bytes != null && bytes.size > 8000) {
+                                runCatching { file.writeBytes(bytes) }
+                                val opts = BitmapFactory.Options().apply {
+                                    inSampleSize = 2
+                                    inPreferredConfig = Bitmap.Config.RGB_565
+                                }
+                                decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                                if (decoded != null) break
+                            }
                         }
-                        BitmapFactory.decodeStream(stream, null, opts)
                     }
-                }.getOrNull()
-                if (bmp != null) {
-                    val scaled = Bitmap.createScaledBitmap(bmp, 512, 256, true)
-                    if (scaled !== bmp) bmp.recycle()
-                    val px = IntArray(scaled.width * scaled.height)
-                    scaled.getPixels(px, 0, scaled.width, 0, 0, scaled.width, scaled.height)
-                    earthTexW = scaled.width
-                    earthTexH = scaled.height
-                    earthTexturePixels = px
-                    scaled.recycle()
-                    break
-                }
-            }
+                    decoded?.let { bmp ->
+                        val scaled = Bitmap.createScaledBitmap(bmp, 1024, 512, true)
+                        if (scaled !== bmp) bmp.recycle()
+                        val px = IntArray(scaled.width * scaled.height)
+                        scaled.getPixels(px, 0, scaled.width, 0, 0, scaled.width, scaled.height)
+                        earthTexW = scaled.width
+                        earthTexH = scaled.height
+                        earthTexturePixels = px
+                        scaled.recycle()
+                    }
         }
     }
 
-    // Subsolar longitude synced smoothly to game clock for real Day/Night terminator
-    val sunLonDeg = ((12.0 - uiState.gameHourFloat) * 15.0).toFloat()
-    val sunLonBucket = (sunLonDeg / 6f).roundToInt() * 6f
+    // Real-world solar position (UTC clock + seasonal declination) for live Day/Night reflection
+    val nowCal = remember { java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")) }
+    var realTimeTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            realTimeTick++
+        }
+    }
+    val (sunLonDeg, sunLatDeg) = remember(realTimeTick) {
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        val utcHour = cal.get(java.util.Calendar.HOUR_OF_DAY) +
+            cal.get(java.util.Calendar.MINUTE) / 60.0 +
+            cal.get(java.util.Calendar.SECOND) / 3600.0
+        val dayOfYear = cal.get(java.util.Calendar.DAY_OF_YEAR)
+        val sLon = (((12.0 - utcHour) * 15.0 + 540.0) % 360.0 - 180.0).toFloat()
+        val sLat = (23.44 * sin(2.0 * PI * (dayOfYear - 81) / 365.0)).toFloat()
+        sLon to sLat
+    }
+    val sunLonBucket = (sunLonDeg / 3f).roundToInt() * 3f
     val rotLonBucket = (centerLon / 4f).roundToInt() * 4f
     val rotLatBucket = (centerLat / 4f).roundToInt() * 4f
 
-    LaunchedEffect(earthTexturePixels, rotLonBucket, rotLatBucket, sunLonBucket) {
+    LaunchedEffect(earthTexturePixels, rotLonBucket, rotLatBucket, sunLonBucket, sunLatDeg) {
         val tex = earthTexturePixels ?: return@LaunchedEffect
         val tw = earthTexW
         val th = earthTexH
@@ -173,6 +216,7 @@ fun NativeGlobeCanvas(
                 centerLatDeg = rotLatBucket.toDouble(),
                 centerLonDeg = rotLonBucket.toDouble(),
                 sunLonDeg = sunLonBucket.toDouble(),
+                sunLatDeg = sunLatDeg.toDouble(),
             )
         }
         if (!sphereBitmap.isRecycled) {
@@ -201,11 +245,12 @@ fun NativeGlobeCanvas(
                 detectTransformGestures { _, pan, zoom, _ ->
                     centerLon = ((centerLon - pan.x * 0.25f) + 540f) % 360f - 180f
                     centerLat = (centerLat + pan.y * 0.22f).coerceIn(-72f, 72f)
+                    // Slightly easier pinch threshold to dive smoothly into flat real-world map
                     val nextScale = (scaleFactor * zoom).coerceIn(0.84f, 1.95f)
                     scaleFactor = nextScale
                     onZoomFactorChanged(nextScale)
                     // Never unmount Canvas mid-gesture — trigger safely via LaunchedEffect!
-                    if (nextScale >= 1.78f && !pendingDiveToFlat) {
+                    if (nextScale >= 1.48f && !pendingDiveToFlat) {
                         pendingDiveToFlat = true
                     }
                 }
@@ -279,7 +324,7 @@ fun NativeGlobeCanvas(
         }
 
         // 5. Golden twinkling city lights on the night hemisphere!
-        val sunLatRad = 18.0 * PI / 180.0
+        val sunLatRad = sunLatDeg * PI / 180.0
         val sunLonRad = sunLonDeg * PI / 180.0
         cityLights.forEach { (lat, lon, weight) ->
             val p = projectOrtho(lat, lon, centerLat, centerLon, cx, cy, r) ?: return@forEach
@@ -497,6 +542,7 @@ private fun fillOrthographicSphere(
     centerLatDeg: Double,
     centerLonDeg: Double,
     sunLonDeg: Double,
+    sunLatDeg: Double,
 ) {
     val r = size * 0.495
     val half = size * 0.5
@@ -505,10 +551,15 @@ private fun fillOrthographicSphere(
     val sinLat0 = sin(lat0)
     val cosLat0 = cos(lat0)
 
-    val sunLat = 18.0 * PI / 180.0
+    val sunLat = sunLatDeg * PI / 180.0
     val sunLon = sunLonDeg * PI / 180.0
     val sinSunLat = sin(sunLat)
     val cosSunLat = cos(sunLat)
+
+    // Precompute sun unit vector in camera space for specular ocean reflection
+    val sxW = cosSunLat * sin(sunLon - lon0)
+    val syW = cosLat0 * sinSunLat - sinLat0 * cosSunLat * cos(sunLon - lon0)
+    val szW = sinLat0 * sinSunLat + cosLat0 * cosSunLat * cos(sunLon - lon0)
 
     for (py in 0 until size) {
         val dy = -(py + 0.5 - half) / r
@@ -521,7 +572,7 @@ private fun fillOrthographicSphere(
                 out[idx] = 0
                 continue
             }
-            val dz = sqrt(1.0 - rho2) // Front hemisphere Z
+            val dz = sqrt(1.0 - rho2) // Front hemisphere Z (surface normal)
 
             // Inverse orthographic spherical coordinates
             val lat = asin((dz * sinLat0 + dy * cosLat0).coerceIn(-1.0, 1.0))
@@ -534,18 +585,42 @@ private fun fillOrthographicSphere(
             val tx = (u * (texW - 1)).toInt()
             val ty = (v * (texH - 1)).toInt()
             val c = tex[ty * texW + tx]
+            val baseR = (c shr 16) and 0xFF
+            val baseG = (c shr 8) and 0xFF
+            val baseB = c and 0xFF
 
-            // Real-time solar illumination + soft twilight terminator
+            // Real-time solar illumination + warm twilight terminator + cool night tint
             val solarDot = sin(lat) * sinSunLat + cos(lat) * cosSunLat * cos(lon - sunLon)
-            val shade = (0.20 + 0.90 * ((solarDot + 0.22) / 1.15).coerceIn(0.0, 1.0))
+            val shade = (0.14 + 0.96 * ((solarDot + 0.18) / 1.10).coerceIn(0.0, 1.0))
+            // Warm golden dusk/dawn band along the terminator
+            val twilight = (1.0 - kotlin.math.abs(solarDot - 0.02) / 0.16).coerceIn(0.0, 1.0)
+
+            // Ocean solar specular reflection (water pixels have stronger blue channel)
+            val isWater = (baseB > baseR + 18) && (baseB > baseG)
+            var spec = 0.0
+            if (isWater && solarDot > 0.0) {
+                // Blinn-Phong halfway vector between sun and view (0,0,1)
+                val hx = sxW
+                val hy = syW
+                val hz = szW + 1.0
+                val hLen = sqrt(hx * hx + hy * hy + hz * hz)
+                if (hLen > 1e-6) {
+                    val ndoth = ((dx * hx + dy * hy + dz * hz) / hLen).coerceIn(0.0, 1.0)
+                    val p2 = ndoth * ndoth
+                    val p4 = p2 * p2
+                    val p8 = p4 * p4
+                    val p16 = p8 * p8
+                    spec = p16 * 88.0 * solarDot.coerceIn(0.0, 1.0)
+                }
+            }
 
             // Subtle atmospheric limb edge brightening
             val limb = (1.0 - dz)
             val blueBoost = if (limb > 0.72) ((limb - 0.72) / 0.28) * 65.0 else 0.0
 
-            val rr = (((c shr 16) and 0xFF) * shade + blueBoost * 0.25).toInt().coerceIn(0, 255)
-            val gg = (((c shr 8) and 0xFF) * shade + blueBoost * 0.65).toInt().coerceIn(0, 255)
-            val bb = (((c) and 0xFF) * shade + blueBoost * 1.15).toInt().coerceIn(0, 255)
+            val rr = (baseR * shade + twilight * 28.0 + spec + blueBoost * 0.25).toInt().coerceIn(0, 255)
+            val gg = (baseG * shade + twilight * 12.0 + spec * 0.95 + blueBoost * 0.65).toInt().coerceIn(0, 255)
+            val bb = (baseB * shade + twilight * 4.0 + spec * 0.85 + blueBoost * 1.15).toInt().coerceIn(0, 255)
             out[idx] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
         }
     }

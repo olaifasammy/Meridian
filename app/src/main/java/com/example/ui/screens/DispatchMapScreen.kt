@@ -109,9 +109,8 @@ fun DispatchMapScreen(
 
     val flyToUnit: (FleetUnit) -> Unit = { unit ->
         onSelectUnit(unit.id)
-        if (showGlobe && !webMapUnavailable) {
-            showGlobe = false
-        }
+        webMapUnavailable = false
+        showGlobe = false
         val asg = unit.assignment
         if (asg != null) {
             val o = WorldCatalog.hubsByCode[asg.originCode]
@@ -162,9 +161,8 @@ fun DispatchMapScreen(
                     },
                     onHubSelected = { },
                     onDiveToFlatMap = {
-                        if (!webMapUnavailable) {
-                            showGlobe = false
-                        }
+                        webMapUnavailable = false
+                        showGlobe = false
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -245,8 +243,11 @@ fun DispatchMapScreen(
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(10.dp))
                             .clickable {
-                                if (!webMapUnavailable) {
-                                    showGlobe = !showGlobe
+                                if (showGlobe || webMapUnavailable) {
+                                    webMapUnavailable = false
+                                    showGlobe = false
+                                } else {
+                                    showGlobe = true
                                 }
                             }
                             .testTag("toggle_globe_projection"),
@@ -307,7 +308,8 @@ fun DispatchMapScreen(
                     IconButton(
                         onClick = {
                             if (showGlobe || webMapUnavailable) {
-                                if (!webMapUnavailable) showGlobe = false
+                                webMapUnavailable = false
+                                showGlobe = false
                             } else {
                                 showGlobe = true
                             }

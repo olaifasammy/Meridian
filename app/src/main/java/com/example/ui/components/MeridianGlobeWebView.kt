@@ -47,11 +47,12 @@ import org.json.JSONObject
 
 class GlobeMapController {
     internal var webView: WebView? = null
+    internal var isReady: Boolean = false
     internal var pendingFlyTo: Triple<Double, Double, Double>? = null
 
     fun flyTo(lon: Double, lat: Double, zoom: Double = 7.0) {
         val view = webView
-        if (view == null) {
+        if (view == null || !isReady) {
             pendingFlyTo = Triple(lon, lat, zoom)
             return
         }
@@ -92,6 +93,7 @@ fun MeridianGlobeWebView(
     val unitClickState by rememberUpdatedState(onUnitClicked)
     val zoomState by rememberUpdatedState(onZoomChanged)
     val failState by rememberUpdatedState(onRendererCrashed)
+    val latestUiState by rememberUpdatedState(uiState)
 
     // Pre-read HTML asset and serve with HTTPS base URL to avoid file:// CORS & tile blocking
     val htmlContent = remember(context) {
@@ -100,10 +102,10 @@ fun MeridianGlobeWebView(
         }.getOrNull()
     }
 
-    // Watchdog: if external tile/map engine doesn't signal ready within 6.5s, fall back cleanly
+    // Watchdog: if external tile/map engine doesn't signal ready within 15s, fall back cleanly
     LaunchedEffect(mapLoaded, failed) {
         if (!mapLoaded && !failed) {
-            delay(6500L)
+            delay(15000L)
             if (!mapLoaded && !failed) {
                 failed = true
                 failState()
@@ -138,6 +140,7 @@ fun MeridianGlobeWebView(
 
     DisposableEffect(Unit) {
         onDispose {
+            controller.isReady = false
             controller.webView = null
             runCatching { webViewRef?.destroy() }
             webViewRef = null
@@ -164,6 +167,7 @@ fun MeridianGlobeWebView(
                                 detail: RenderProcessGoneDetail?,
                             ): Boolean {
                                 failed = true
+                                controller.isReady = false
                                 controller.webView = null
                                 runCatching { view?.destroy() }
                                 webViewRef = null
@@ -177,8 +181,9 @@ fun MeridianGlobeWebView(
                                 fun onMapReady() {
                                     post {
                                         mapLoaded = true
+                                        controller.isReady = true
                                         lastPushMs = System.currentTimeMillis()
-                                        val escaped = JSONObject.quote(buildMapStateJson(uiState))
+                                        val escaped = JSONObject.quote(buildMapStateJson(latestUiState))
                                         evaluateJavascript("window.updateMeridianState($escaped);", null)
                                         controller.pendingFlyTo?.let { (lon, lat, zoom) ->
                                             controller.pendingFlyTo = null
@@ -190,6 +195,7 @@ fun MeridianGlobeWebView(
                                 @JavascriptInterface
                                 fun onMapError(message: String) {
                                     post {
+                                        controller.isReady = false
                                         failed = true
                                         failState()
                                     }
