@@ -567,6 +567,7 @@ data class OwnedTrailer(
 @Immutable
 data class MeridianUiState(
     val companyName: String = "Meridian Europe",
+    val companyLogoIndex: Int = 0,
     val hqHubCode: String = "RTM",
     val activeRegion: WorldRegion = WorldRegion.EUROPE,
     val hasExistingSave: Boolean = false,

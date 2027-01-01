@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.CargoType
+import com.example.game.CompanyLogoCatalog
 import com.example.game.FleetTemplate
 import com.example.game.Hub
 import com.example.game.MeridianViewModel
@@ -129,6 +130,7 @@ private val quickCompanyPresets = listOf(
 fun SetupWizardScreen(
     onComplete: (
         companyName: String,
+        companyLogoIndex: Int,
         region: WorldRegion,
         freeHqCode: String,
         destCode: String,
@@ -142,6 +144,7 @@ fun SetupWizardScreen(
     var launched by remember { mutableStateOf(false) }
     val safeStep = step.coerceIn(0, wizardSteps.lastIndex)
     var companyName by remember { mutableStateOf("EuroLine Freight") }
+    var selectedLogoIndex by remember { mutableIntStateOf(0) }
     var selectedRegion by remember { mutableStateOf(WorldRegion.EUROPE) }
 
     // STRICTLY 3 small, cheap starter hubs!
@@ -308,7 +311,9 @@ fun SetupWizardScreen(
                 when (currentStep) {
                     0 -> WizardStepCompany(
                         companyName = companyName,
+                        selectedLogoIndex = selectedLogoIndex,
                         onNameChange = { if (it.length <= 28) companyName = it },
+                        onSelectLogo = { selectedLogoIndex = it },
                     )
                     1 -> WizardStepRegion(
                         selectedRegion = selectedRegion,
@@ -331,6 +336,7 @@ fun SetupWizardScreen(
                     )
                     else -> WizardStepAssetAndLaunch(
                         companyName = companyName.trim().ifBlank { "Meridian Europe" },
+                        selectedLogoIndex = selectedLogoIndex,
                         region = selectedRegion,
                         hqHub = hqHub,
                         routeDetail = routeDetail,
@@ -408,6 +414,7 @@ fun SetupWizardScreen(
                                 launched = true
                                 onComplete(
                                     companyName.trim().ifBlank { "Meridian Europe" },
+                                    selectedLogoIndex,
                                     selectedRegion,
                                     hqHub.code,
                                     selectedDestCode,
@@ -427,8 +434,11 @@ fun SetupWizardScreen(
 @Composable
 private fun WizardStepCompany(
     companyName: String,
+    selectedLogoIndex: Int,
     onNameChange: (String) -> Unit,
+    onSelectLogo: (Int) -> Unit,
 ) {
+    val activeLogo = CompanyLogoCatalog.forIndex(selectedLogoIndex)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -458,22 +468,44 @@ private fun WizardStepCompany(
         }
 
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
-                value = companyName,
-                onValueChange = onNameChange,
-                label = { Text("Company Name", style = MonoSmall.copy(color = InkSecondary)) },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = HighwayAmber,
-                    unfocusedBorderColor = StrongBorder,
-                    focusedTextColor = InkWhite,
-                    unfocusedTextColor = InkWhite,
-                    cursorColor = HighwayAmber,
-                    focusedContainerColor = Color(0xAA081121),
-                    unfocusedContainerColor = Color(0xAA081121),
-                ),
-                modifier = Modifier.fillMaxWidth().testTag("wizard_company_name_input"),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0A1426))
+                        .border(2.dp, activeLogo.accent, CircleShape)
+                        .padding(3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MeridianAsyncImage(
+                        modelRes = activeLogo.drawableRes,
+                        contentDescription = activeLogo.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().clip(CircleShape),
+                    )
+                }
+                OutlinedTextField(
+                    value = companyName,
+                    onValueChange = onNameChange,
+                    label = { Text("Company Name", style = MonoSmall.copy(color = InkSecondary)) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HighwayAmber,
+                        unfocusedBorderColor = StrongBorder,
+                        focusedTextColor = InkWhite,
+                        unfocusedTextColor = InkWhite,
+                        cursorColor = HighwayAmber,
+                        focusedContainerColor = Color(0xAA081121),
+                        unfocusedContainerColor = Color(0xAA081121),
+                    ),
+                    modifier = Modifier.weight(1f).testTag("wizard_company_name_input"),
+                )
+            }
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 quickCompanyPresets.forEach { preset ->
                     val active = companyName == preset
@@ -488,6 +520,86 @@ private fun WizardStepCompany(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(preset, style = MonoSmall.copy(color = if (active) HighwayAmber else InkSecondary, fontWeight = FontWeight.Bold, fontSize = 10.sp))
+                    }
+                }
+            }
+        }
+
+        GameSectionStrip(
+            title = "CHOOSE COMPANY EMBLEM (10 LOGOS)",
+            accent = activeLogo.accent,
+            trailing = activeLogo.name.uppercase(Locale.US),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CompanyLogoCatalog.presets.chunked(5).forEach { rowPresets ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowPresets.forEach { logo ->
+                        val selected = logo.index == selectedLogoIndex
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) logo.accent.copy(alpha = 0.18f) else Color(0xFF0A1324))
+                                .border(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) logo.accent else HairlineBorder,
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                .clickable { onSelectLogo(logo.index) }
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
+                                .testTag("wizard_logo_${logo.index}"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF060C18))
+                                        .border(1.5.dp, if (selected) logo.accent else StrongBorder.copy(alpha = 0.6f), CircleShape)
+                                        .padding(2.dp),
+                                ) {
+                                    MeridianAsyncImage(
+                                        modelRes = logo.drawableRes,
+                                        contentDescription = logo.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Selected",
+                                        tint = logo.accent,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(ObsidianCanvas),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = logo.name.substringBefore(" "),
+                                style = MonoSmall.copy(
+                                    color = if (selected) InkWhite else InkSecondary,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -817,6 +929,7 @@ private fun WizardStepStarterRoutes(
 @Composable
 private fun WizardStepAssetAndLaunch(
     companyName: String,
+    selectedLogoIndex: Int,
     region: WorldRegion,
     hqHub: Hub,
     routeDetail: RouteQuoteDetail,
@@ -828,6 +941,7 @@ private fun WizardStepAssetAndLaunch(
     val routeQuote = routeDetail.route
     val finalCash = remainingCashBeforeBonus + MeridianViewModel.FOUNDER_BONUS_CASH
     val finalGold = MeridianViewModel.WIZARD_STARTUP_GOLD + MeridianViewModel.FOUNDER_BONUS_GOLD
+    val chosenLogo = CompanyLogoCatalog.forIndex(selectedLogoIndex)
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 18.dp)) {
         item {
@@ -888,6 +1002,7 @@ private fun WizardStepAssetAndLaunch(
             Spacer(Modifier.height(10.dp))
             GameSectionStrip(title = "PRE-LAUNCH MANIFEST", accent = SignalEmerald, trailing = "BONUS READY")
             ManifestLine("Company", companyName, InkWhite)
+            ManifestLine("Emblem", chosenLogo.name, chosenLogo.accent)
             ManifestLine("Region", "${region.displayName} (${region.code})", MaritimeCyan)
             ManifestLine("Free Starter Hub", "${hqHub.code} — ${hqHub.name} (Lv 1/${hqHub.maxLevel})", SignalEmerald)
             ManifestLine("Starter Route", "${routeQuote.originCode} ↔ ${routeQuote.destCode} (${routeQuote.distanceKm.toInt()} km)", InkWhite)

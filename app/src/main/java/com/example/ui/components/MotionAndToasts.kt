@@ -47,10 +47,10 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,40 +83,88 @@ private enum class ToastTone {
     INFO,
 }
 
-private fun classifyToast(msg: String): ToastTone {
+private data class ToastPresentation(
+    val tone: ToastTone,
+    val title: String,
+)
+
+private fun classifyToast(msg: String): ToastPresentation {
     val lower = msg.lowercase(Locale.US)
     return when {
-        "need $" in lower ||
-            "need " in lower ||
+        "you need " in lower ||
+            "need $" in lower ||
+            "not enough " in lower ||
             "insufficient" in lower ||
-            "cannot" in lower ||
-            "requires" in lower ||
-            "too low" in lower ||
-            "must keep" in lower ||
+            "credit limit" in lower -> ToastPresentation(ToastTone.WARNING, "INSUFFICIENT FUNDS")
+
+        "attach " in lower ||
+            "trailer first" in lower ||
+            "can't carry" in lower ||
+            "cannot haul" in lower ||
+            "doesn't have a trailer" in lower ||
+            "already attached" in lower ||
+            "detach " in lower -> ToastPresentation(ToastTone.WARNING, "TRAILER NEEDED")
+
+        "finish" in lower ||
             "wait until" in lower ||
+            "already open" in lower ||
+            "already at max" in lower ||
+            "must keep" in lower ||
+            ("open " in lower && " first" in lower) ||
+            ("unlock " in lower && " first" in lower) ||
+            "company level" in lower ||
+            "only available" in lower ||
+            "only used" in lower ||
             "unavailable" in lower ||
-            "unlock " in lower ||
             "late" in lower ||
-            "breakdown" in lower -> ToastTone.WARNING
-        "bonus" in lower ||
-            "ready" in lower ||
-            "delivered" in lower ||
-            "earned" in lower ||
-            "opened" in lower ||
-            "upgraded" in lower ||
-            "complete" in lower ||
-            "sold " in lower ||
-            "refitted" in lower ||
-            "live!" in lower ||
-            "hauling" in lower ||
-            "repaid" in lower -> ToastTone.SUCCESS
-        else -> ToastTone.INFO
+            "breakdown" in lower -> ToastPresentation(ToastTone.WARNING, "ACTION NEEDED")
+
+        "is on its way" in lower ||
+            "hauling" in lower -> ToastPresentation(ToastTone.SUCCESS, "ON THE ROAD")
+
+        "enter at least" in lower ||
+            "choose a different" in lower -> ToastPresentation(ToastTone.WARNING, "CHECK NAME")
+
+        "paint" in lower -> ToastPresentation(ToastTone.SUCCESS, "PAINT UPDATED")
+
+        "company renamed" in lower -> ToastPresentation(ToastTone.SUCCESS, "COMPANY RENAMED")
+
+        "company emblem" in lower -> ToastPresentation(ToastTone.SUCCESS, "EMBLEM UPDATED")
+
+        "overhaul" in lower ||
+            "service" in lower ||
+            "maintenance" in lower ||
+            "repaired" in lower -> ToastPresentation(ToastTone.SUCCESS, "SERVICE COMPLETE")
+
+        "upgraded" in lower ||
+            "attached " in lower ||
+            "parked " in lower -> ToastPresentation(ToastTone.SUCCESS, "WORKSHOP UPDATE")
+
+        "company launched" in lower ||
+            "delivered" in lower -> ToastPresentation(ToastTone.SUCCESS, "FLEET DELIVERY")
+
+        "opened the " in lower ||
+            "new route opened" in lower ||
+            "closed the " in lower -> ToastPresentation(ToastTone.SUCCESS, "NETWORK UPDATE")
+
+        "sold " in lower -> ToastPresentation(ToastTone.SUCCESS, "SALE COMPLETE")
+
+        "borrowed" in lower ||
+            "paid " in lower -> ToastPresentation(ToastTone.SUCCESS, "FINANCE UPDATE")
+
+        "welcome back" in lower -> ToastPresentation(ToastTone.INFO, "WELCOME BACK")
+
+        "resting" in lower -> ToastPresentation(ToastTone.INFO, "CREW RESTING")
+
+        "new jobs" in lower -> ToastPresentation(ToastTone.INFO, "LOAD BOARD")
+
+        else -> ToastPresentation(ToastTone.INFO, "NOTICE")
     }
 }
 
 /**
- * Custom animated floating top tactical toast with spring slide-down, semantic glow border,
- * pulsing indicator, and live auto-dismiss timer bar (replaces default Material Snackbar).
+ * Custom animated floating top notification banner with spring slide-down, semantic glow border,
+ * and reliable auto-dismiss countdown (tap anywhere or close button to dismiss early).
  */
 @Composable
 fun MeridianFloatingToastHost(
@@ -125,14 +173,23 @@ fun MeridianFloatingToastHost(
     modifier: Modifier = Modifier,
 ) {
     var activeMessage by remember { mutableStateOf<String?>(null) }
+    var toastSeq by remember { mutableIntStateOf(0) }
     var visible by remember { mutableStateOf(false) }
     val timerProgress = remember { Animatable(1f) }
 
+    // Capture each incoming message and clear ViewModel slot without cancelling the timer coroutine
     LaunchedEffect(message) {
         if (message != null) {
             activeMessage = message
+            toastSeq += 1
             visible = true
             onConsume()
+        }
+    }
+
+    // Separate effect keyed by toastSeq & visible so onConsume() never aborts auto-dismiss
+    LaunchedEffect(toastSeq, visible) {
+        if (toastSeq > 0 && visible && activeMessage != null) {
             timerProgress.snapTo(1f)
             timerProgress.animateTo(
                 targetValue = 0f,
@@ -161,7 +218,8 @@ fun MeridianFloatingToastHost(
             ) + fadeOut(tween(180)),
         ) {
             val msg = activeMessage.orEmpty()
-            val tone = remember(msg) { classifyToast(msg) }
+            val presentation = remember(msg) { classifyToast(msg) }
+            val tone = presentation.tone
             val accent = when (tone) {
                 ToastTone.SUCCESS -> SignalEmerald
                 ToastTone.WARNING -> CriticalCoral
@@ -171,11 +229,6 @@ fun MeridianFloatingToastHost(
                 ToastTone.SUCCESS -> Icons.Rounded.CheckCircle
                 ToastTone.WARNING -> Icons.Rounded.WarningAmber
                 ToastTone.INFO -> Icons.Rounded.NotificationsActive
-            }
-            val titleLabel = when (tone) {
-                ToastTone.SUCCESS -> "DISPATCH CONFIRMED"
-                ToastTone.WARNING -> "ACTION REQUIRED"
-                ToastTone.INFO -> "OPS TELEMETRY"
             }
 
             Column(
@@ -197,7 +250,7 @@ fun MeridianFloatingToastHost(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 9.dp),
+                        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -211,14 +264,14 @@ fun MeridianFloatingToastHost(
                     ) {
                         Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                     }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             LivePulseDot(color = accent, size = 6.dp)
                             Text(
-                                text = titleLabel,
+                                text = presentation.title,
                                 style = MonoSmall.copy(color = accent, fontWeight = FontWeight.Bold, fontSize = 8.5.sp, letterSpacing = 0.9.sp),
                             )
                         }
@@ -226,21 +279,20 @@ fun MeridianFloatingToastHost(
                             text = msg,
                             fontFamily = SpaceGroteskFont,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
+                            fontSize = 12.5.sp,
                             color = InkWhite,
-                            maxLines = 2,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Box(
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(32.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .clickable { visible = false },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss notification", tint = InkMuted, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss notification", tint = InkMuted, modifier = Modifier.size(18.dp))
                     }
                 }
                 // Live auto-dismiss countdown strip

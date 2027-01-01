@@ -14,6 +14,7 @@ class GameSaveStore(context: Context) {
         val nowMs = System.currentTimeMillis()
         val root = JSONObject().apply {
             put("companyName", state.companyName)
+            put("logoIdx", state.companyLogoIndex)
             put("hq", state.hqHubCode)
             put("region", state.activeRegion.name)
             put("savedAt", nowMs)
@@ -168,6 +169,7 @@ class GameSaveStore(context: Context) {
             }
             MeridianUiState(
                 companyName = root.optString("companyName", "Meridian Europe").ifBlank { "Meridian Europe" },
+                companyLogoIndex = root.optInt("logoIdx", 0).coerceIn(0, CompanyLogoCatalog.presets.lastIndex),
                 hqHubCode = hq,
                 activeRegion = region,
                 hasExistingSave = true,

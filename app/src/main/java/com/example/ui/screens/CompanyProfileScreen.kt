@@ -33,21 +33,28 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.DirectionsBoat
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -68,12 +75,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.R
 import com.example.audio.AmbientScene
 import com.example.audio.GameSfx
 import com.example.audio.MeridianAudioManager
 import com.example.audio.MusicTrack
+import com.example.game.CompanyLogoCatalog
 import com.example.game.MeridianUiState
+import com.example.game.MeridianViewModel
 import com.example.game.TransportMode
 import com.example.game.UnitStatus
 import com.example.game.formatCompact
@@ -105,6 +115,8 @@ import com.example.ui.theme.StrongBorder
 fun CompanyProfileScreen(
     uiState: MeridianUiState,
     onSelectDivision: (TransportMode) -> Unit,
+    onSelectCompanyLogo: (Int) -> Unit = {},
+    onRenameCompany: (String) -> Unit = {},
     onToggleSound: () -> Unit,
     onToggleMusic: () -> Unit = {},
     onToggleAmbient: () -> Unit = {},
@@ -118,6 +130,8 @@ fun CompanyProfileScreen(
 
     val activeDiv = uiState.activeDivision
     val scrollState = rememberScrollState()
+    val currentLogo = CompanyLogoCatalog.forIndex(uiState.companyLogoIndex)
+    var showRenameDialog by remember { mutableStateOf(false) }
 
     val rankTitle = when {
         uiState.reputationLevel >= 12 -> "GLOBAL TITAN"
@@ -219,13 +233,13 @@ fun CompanyProfileScreen(
                             .size(74.dp)
                             .clip(CircleShape)
                             .background(Color(0xFF0A1426))
-                            .border(3.dp, activeDiv.accent, CircleShape)
+                            .border(3.dp, currentLogo.accent, CircleShape)
                             .padding(3.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         MeridianAsyncImage(
-                            modelRes = R.drawable.ic_meridian_icon,
-                            contentDescription = "Meridian Logistics Emblem",
+                            modelRes = currentLogo.drawableRes,
+                            contentDescription = "${uiState.companyName} Emblem",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -237,16 +251,33 @@ fun CompanyProfileScreen(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            text = uiState.companyName.uppercase(),
-                            fontFamily = SpaceGroteskFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 19.sp,
-                            letterSpacing = 0.6.sp,
-                            color = InkWhite,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = uiState.companyName.uppercase(),
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 19.sp,
+                                letterSpacing = 0.6.sp,
+                                color = InkWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            IconButton(
+                                onClick = { showRenameDialog = true },
+                                modifier = Modifier.testTag("profile_rename_company_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Rename company",
+                                    tint = HighwayAmber,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -288,6 +319,150 @@ fun CompanyProfileScreen(
             }
 
             Spacer(Modifier.height(6.dp))
+
+            // CORPORATE BRANDING: 10 LOGOS + GOLD-PRICED RENAME
+            GameSectionStrip(
+                title = "Company Emblem & Name",
+                accent = HighwayAmber,
+                trailing = currentLogo.name.uppercase(),
+            )
+
+            // Rename Company Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = uiState.companyName,
+                        fontFamily = SpaceGroteskFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = InkWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Corporate charter rename  •  You have ${uiState.gold} Gold",
+                        style = MonoSmall.copy(color = InkSecondary, fontSize = 9.5.sp),
+                    )
+                }
+                Surface(
+                    onClick = { showRenameDialog = true },
+                    shape = RoundedCornerShape(10.dp),
+                    color = HighwayAmber.copy(alpha = 0.16f),
+                    border = BorderStroke(1.2.dp, HighwayAmber),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("profile_open_rename_dialog_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = "Gold cost",
+                            tint = HighwayAmber,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "RENAME • ${MeridianViewModel.COMPANY_RENAME_GOLD_COST}G",
+                            style = MonoSmall.copy(
+                                color = HighwayAmber,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            // 10 Realistic Company Logo Selector Grid (5 x 2)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CompanyLogoCatalog.presets.chunked(5).forEach { rowPresets ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowPresets.forEach { preset ->
+                            val selected = preset.index == uiState.companyLogoIndex
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) preset.accent.copy(alpha = 0.18f) else SlateSurface)
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) preset.accent else HairlineBorder,
+                                        shape = RoundedCornerShape(12.dp),
+                                    )
+                                    .clickable { onSelectCompanyLogo(preset.index) }
+                                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                                    .testTag("profile_logo_option_${preset.index}"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF060C18))
+                                            .border(
+                                                width = if (selected) 2.dp else 1.dp,
+                                                color = if (selected) preset.accent else StrongBorder.copy(alpha = 0.55f),
+                                                shape = CircleShape,
+                                            )
+                                            .padding(2.dp),
+                                    ) {
+                                        MeridianAsyncImage(
+                                            modelRes = preset.drawableRes,
+                                            contentDescription = preset.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(CircleShape),
+                                        )
+                                    }
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Equipped",
+                                            tint = preset.accent,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(16.dp)
+                                                .clip(CircleShape)
+                                                .background(ObsidianCanvas),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = preset.name.substringBefore(" "),
+                                    style = MonoSmall.copy(
+                                        color = if (selected) InkWhite else InkSecondary,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             // ACTIVE BUSINESS DIVISION SELECTOR (moved here from top header!)
             GameSectionStrip(
@@ -822,6 +997,176 @@ fun CompanyProfileScreen(
                 onClick = onClose,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+
+        if (showRenameDialog) {
+            RenameCompanyDialog(
+                currentName = uiState.companyName,
+                currentGold = uiState.gold,
+                goldCost = MeridianViewModel.COMPANY_RENAME_GOLD_COST,
+                onConfirm = { newName ->
+                    onRenameCompany(newName)
+                    showRenameDialog = false
+                },
+                onDismiss = { showRenameDialog = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RenameCompanyDialog(
+    currentName: String,
+    currentGold: Int,
+    goldCost: Int,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var draftName by remember(currentName) { mutableStateOf(currentName) }
+    val trimmed = draftName.trim()
+    val hasEnoughGold = currentGold >= goldCost
+    val validLength = trimmed.length >= 2
+    val isChanged = trimmed != currentName
+    val canSubmit = hasEnoughGold && validLength && isChanged
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = SlateSurface,
+            border = BorderStroke(1.2.dp, HighwayAmber.copy(alpha = 0.7f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "RENAME COMPANY",
+                        fontFamily = SpaceGroteskFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        letterSpacing = 0.8.sp,
+                        color = InkWhite,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(HighwayAmber.copy(alpha = 0.16f))
+                            .border(1.dp, HighwayAmber.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = "Gold cost",
+                            tint = HighwayAmber,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "$goldCost GOLD",
+                            style = MonoSmall.copy(
+                                color = HighwayAmber,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                            ),
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Update your company name across the map, fleet registry, and leaderboard. Current balance: $currentGold Gold.",
+                    style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary, fontSize = 11.5.sp),
+                )
+
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { if (it.length <= 28) draftName = it },
+                    label = { Text("New Company Name", style = MonoSmall.copy(color = InkSecondary)) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HighwayAmber,
+                        unfocusedBorderColor = StrongBorder,
+                        focusedTextColor = InkWhite,
+                        unfocusedTextColor = InkWhite,
+                        cursorColor = HighwayAmber,
+                        focusedContainerColor = ObsidianCanvas,
+                        unfocusedContainerColor = ObsidianCanvas,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("rename_company_input"),
+                )
+
+                val statusText: String
+                val statusColor: Color
+                when {
+                    !hasEnoughGold -> {
+                        statusText = "You need $goldCost Gold to rename your company."
+                        statusColor = CriticalCoral
+                    }
+                    !validLength -> {
+                        statusText = "Enter at least 2 characters."
+                        statusColor = CriticalCoral
+                    }
+                    !isChanged -> {
+                        statusText = "Enter a different name from your current company name."
+                        statusColor = InkSecondary
+                    }
+                    else -> {
+                        statusText = "Ready to rename to $trimmed for $goldCost Gold."
+                        statusColor = SignalEmerald
+                    }
+                }
+                Text(
+                    text = statusText,
+                    style = MonoSmall.copy(color = statusColor, fontSize = 10.sp),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("cancel_rename_company_button"),
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            style = MonoSmall.copy(color = InkSecondary, fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    Button(
+                        onClick = { onConfirm(trimmed) },
+                        enabled = canSubmit,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HighwayAmber,
+                            contentColor = InkDark,
+                            disabledContainerColor = HairlineBorder,
+                            disabledContentColor = InkMuted,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("confirm_rename_company_button"),
+                    ) {
+                        Text(
+                            text = "Rename (-${goldCost}G)",
+                            fontFamily = SpaceGroteskFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
         }
     }
 }

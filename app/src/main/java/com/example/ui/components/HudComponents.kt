@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.game.CompanyLogoCatalog
 import com.example.game.EventSeverity
 import com.example.game.GameEvent
 import com.example.game.MeridianUiState
@@ -149,9 +150,10 @@ fun TelemetryTopHud(
                                 .background(Color(0xFF0A1426)),
                             contentAlignment = Alignment.Center,
                         ) {
+                            val companyLogo = CompanyLogoCatalog.forIndex(uiState.companyLogoIndex)
                             MeridianAsyncImage(
-                                modelRes = R.drawable.ic_meridian_icon,
-                                contentDescription = "Open Company Profile",
+                                modelRes = companyLogo.drawableRes,
+                                contentDescription = "${uiState.companyName} emblem — Open Company Profile",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(34.dp)

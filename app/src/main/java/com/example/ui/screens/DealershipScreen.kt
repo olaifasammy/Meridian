@@ -29,11 +29,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -96,15 +97,16 @@ import com.example.ui.components.ShowroomModeToggle
 import com.example.ui.components.ShowroomPartCard
 import com.example.ui.components.ShowroomPurchaseDock
 import com.example.ui.components.ShowroomSpecItem
-import com.example.ui.components.ShowroomSpecStrip
 import com.example.ui.components.ShowroomSpotlightBackdrop
-import com.example.ui.components.ShowroomSurface
-import com.example.ui.components.ShowroomUnderlineTab
 import com.example.ui.components.SpendDetailLine
 import com.example.ui.components.StandaloneTrailerStoreContent
+import com.example.ui.components.StudioCategoryTabBar
+import com.example.ui.components.StudioCompactSpecBar
+import com.example.ui.components.StudioOptionRow
+import com.example.ui.components.StudioPaintAndPlatePanel
+import com.example.ui.components.StudioSubSectionPills
 import com.example.ui.components.TruckBlueprintStage
 import com.example.ui.components.VEHICLE_LIVERY_DETAILS
-import com.example.ui.components.VEHICLE_LIVERY_PRESETS
 import com.example.ui.components.resolveLiveryAccent
 import com.example.ui.components.studioRenderFor
 import com.example.ui.theme.CriticalCoral
@@ -124,12 +126,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class DealerConfigTab(val label: String) {
-    OVERVIEW("BUILD"),
-    TRAILER("TRAILER"),
-    ENGINE("ENGINE"),
-    CHASSIS("CHASSIS"),
-    CABIN_TANKS("CAB & TANK"),
-    TIRES_PAINT("TIRES & ID"),
+    BUILD("BUILD"),
+    POWER("POWER"),
+    RIG_TIRES("RIG & TIRES"),
+    PAINT_ID("PAINT & ID"),
 }
 
 /**
@@ -224,7 +224,9 @@ fun DealershipScreen(
     var buildConfig by remember(activeModel.modelId) {
         mutableStateOf(VehiclePhysics.defaultConfigFor(activeModel))
     }
-    var activeConfigTab by remember(division) { mutableStateOf(DealerConfigTab.OVERVIEW) }
+    var activeConfigTab by remember(division) { mutableStateOf(DealerConfigTab.BUILD) }
+    var powerSubTab by remember { mutableIntStateOf(0) } // 0 = Engine, 1 = Chassis, 2 = Fuel Tank
+    var rigSubTab by remember { mutableIntStateOf(0) }   // 0 = Trailer, 1 = Cabin, 2 = Tires
     var showRigBay by remember(division) { mutableStateOf(division == TransportMode.ROAD) }
     var showAllEngines by remember(activeBrand.id) { mutableStateOf(false) }
     var showPlateDialog by remember { mutableStateOf(false) }
@@ -258,7 +260,7 @@ fun DealershipScreen(
 
     val visibleTabs = remember(division) {
         if (division == TransportMode.ROAD) DealerConfigTab.entries
-        else listOf(DealerConfigTab.OVERVIEW)
+        else listOf(DealerConfigTab.BUILD)
     }
     val liveryPreset = VEHICLE_LIVERY_DETAILS.getOrElse(buildConfig.liveryIndex) { VEHICLE_LIVERY_DETAILS.first() }
     val liveryColor = resolveLiveryAccent(buildConfig.liveryIndex, accent)
@@ -272,7 +274,7 @@ fun DealershipScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.39f),
+                .weight(0.32f),
         ) {
             ShowroomSpotlightBackdrop(accent = accent)
 
@@ -526,7 +528,7 @@ fun DealershipScreen(
                             Surface(
                                 onClick = {
                                     showRigBay = true
-                                    activeConfigTab = DealerConfigTab.TIRES_PAINT
+                                    activeConfigTab = DealerConfigTab.PAINT_ID
                                 },
                                 shape = RoundedCornerShape(100.dp),
                                 color = Color(0xFF121D30),
@@ -729,7 +731,7 @@ fun DealershipScreen(
                 listOf(
                     ShowroomSpecItem(
                         label = "POWER",
-                        value = "${liveSpecs.horsepower}",
+                        value = "${liveSpecs.horsepower} HP",
                         sub = "${liveSpecs.torqueNm} Nm",
                         fraction = liveSpecs.horsepower.toFloat() / maxHp.toFloat(),
                         accent = HighwayAmber,
@@ -745,8 +747,8 @@ fun DealershipScreen(
                     ),
                     ShowroomSpecItem(
                         label = "CRUISE",
-                        value = "${liveSpecs.cruiseSpeedKmh.toInt()}",
-                        sub = "km/h · ${"%.2f".format(liveSpecs.fuelBurnPerKm)} L",
+                        value = "${liveSpecs.cruiseSpeedKmh.toInt()} km/h",
+                        sub = "${"%.2f".format(liveSpecs.fuelBurnPerKm)} L",
                         fraction = (liveSpecs.cruiseSpeedKmh / maxSpeed).toFloat(),
                         accent = SignalEmerald,
                         delta = if (spdDiff != 0) "${if (spdDiff > 0) "+" else ""}$spdDiff" else null,
@@ -754,8 +756,8 @@ fun DealershipScreen(
                     ),
                     ShowroomSpecItem(
                         label = "RANGE",
-                        value = "${liveSpecs.maxRangeKm}",
-                        sub = "km · ${buildConfig.tank.shortLabel}",
+                        value = "${liveSpecs.maxRangeKm} km",
+                        sub = buildConfig.tank.shortLabel,
                         fraction = (liveSpecs.maxRangeKm.toDouble() / maxRange).toFloat(),
                         accent = MaritimeCyan,
                         delta = if (rngDiff != 0) "${if (rngDiff > 0) "+" else ""}$rngDiff" else null,
@@ -773,22 +775,22 @@ fun DealershipScreen(
                     ),
                     ShowroomSpecItem(
                         label = "CRUISE",
-                        value = "${liveSpecs.cruiseSpeedKmh.toInt()}",
+                        value = "${liveSpecs.cruiseSpeedKmh.toInt()} km/h",
                         sub = "km/h",
                         fraction = (liveSpecs.cruiseSpeedKmh / maxSpeed).toFloat(),
                         accent = SignalEmerald,
                     ),
                     ShowroomSpecItem(
                         label = "RANGE",
-                        value = "${liveSpecs.maxRangeKm}",
+                        value = "${liveSpecs.maxRangeKm} km",
                         sub = "km max",
                         fraction = (liveSpecs.maxRangeKm.toDouble() / maxRange).toFloat(),
                         accent = MaritimeCyan,
                     ),
                     ShowroomSpecItem(
                         label = "FUEL BURN",
-                        value = "${"%.2f".format(liveSpecs.fuelBurnPerKm)}",
-                        sub = "L/km · ${activeModel.co2Rating}",
+                        value = "${"%.2f".format(liveSpecs.fuelBurnPerKm)} L/km",
+                        sub = activeModel.co2Rating,
                         fraction = (minBurn / liveSpecs.fuelBurnPerKm.coerceAtLeast(0.01)).toFloat(),
                         accent = HighwayAmber,
                     ),
@@ -796,136 +798,115 @@ fun DealershipScreen(
             }
         }
 
-        val footerTelemetry = if (division == TransportMode.ROAD) {
-            "CHASSIS WEAR ${(liveSpecs.wearFactor * 100).roundToInt()}%   ·   " +
-                "FATIGUE ${(liveSpecs.fatigueFactor * 100).roundToInt()}% (${buildConfig.cabin.sleeperBunks} BUNK)   ·   " +
-                "GRIP ${(liveSpecs.gripSafetyFactor * 100).roundToInt()}%   ·   " +
-                "UPKEEP $${liveSpecs.upkeepPerHour.toInt()}/HR"
-        } else {
-            "${activeModel.engineSpec}   ·   ECO RATING ${activeModel.co2Rating}   ·   UPKEEP $${liveSpecs.upkeepPerHour.toInt()}/HR"
-        }
+        StudioCompactSpecBar(items = specItems)
 
-        ShowroomSpecStrip(
-            items = specItems,
-            footerText = footerTelemetry,
-        )
-
-        // === 4. UNDERLINE CONFIGURATOR TABS + STUDIO PART CAROUSEL ===
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(ShowroomAbyss)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            visibleTabs.forEach { tab ->
-                ShowroomUnderlineTab(
-                    label = tab.label,
-                    active = activeConfigTab == tab,
-                    accent = accent,
-                    testTag = "dealer_tab_${tab.name.lowercase(Locale.US)}",
-                    onClick = {
-                        activeConfigTab = tab
-                        if (tab != DealerConfigTab.OVERVIEW && division == TransportMode.ROAD) {
-                            showRigBay = true
-                        }
-                    },
-                )
-            }
+        // === 4. CLEAN 4-PILLAR STUDIO TABS + SPACIOUS FOCUSED CONFIGURATOR ===
+        if (visibleTabs.size > 1) {
+            StudioCategoryTabBar(
+                labels = visibleTabs.map { it.label },
+                selectedIdx = visibleTabs.indexOf(activeConfigTab).coerceAtLeast(0),
+                accent = accent,
+                testTagPrefix = "dealer_tab_idx",
+                onSelect = { idx ->
+                    val nextTab = visibleTabs[idx]
+                    activeConfigTab = nextTab
+                    if (nextTab != DealerConfigTab.BUILD && division == TransportMode.ROAD) {
+                        showRigBay = true
+                    }
+                },
+            )
         }
-        HorizontalDivider(color = ShowroomHairline)
 
         AnimatedContent(
             targetState = activeConfigTab,
             transitionSpec = {
                 fadeIn(tween(180)) togetherWith fadeOut(tween(120))
             },
-            label = "configurator_carousel",
+            label = "configurator_body",
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.30f)
+                .weight(0.37f)
                 .background(ShowroomAbyss),
         ) { tab ->
             when (tab) {
-                DealerConfigTab.OVERVIEW -> {
+                DealerConfigTab.BUILD -> {
                     val trailerSpec = RealTrailerCatalog.specFor(buildConfig.equipmentType)
                     val trSprite = RigSpriteLibrary.resolveTrailer(buildConfig.equipmentType)
-                    LazyRow(
+                    LazyColumn(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         if (division == TransportMode.ROAD) {
                             item {
-                                ShowroomPartCard(
+                                StudioOptionRow(
+                                    eyebrow = "POWERTRAIN & AXLES",
+                                    title = "${buildConfig.engine.displayName} · ${buildConfig.chassis.shortLabel}",
+                                    specLine = "${liveSpecs.horsepower} HP · GCW ${liveSpecs.gcwTons.toInt()}t · ${buildConfig.tank.liters}L tank",
+                                    priceTag = "EDIT",
+                                    accent = HighwayAmber,
+                                    selected = false,
+                                    thumbnailRes = MediaLibrary.Parts.forEngine(buildConfig.engine).previewRes,
+                                    onClick = {
+                                        showRigBay = true
+                                        powerSubTab = 0
+                                        activeConfigTab = DealerConfigTab.POWER
+                                    },
+                                )
+                            }
+                            item {
+                                StudioOptionRow(
                                     eyebrow = "SEMI-TRAILER",
                                     title = trailerSpec?.oemName ?: buildConfig.equipmentType.displayName,
-                                    metric = "${trailerSpec?.axleSpec ?: "3-Axle"} · ${"%.2f".format(buildConfig.equipmentType.rateBonus)}× rate",
-                                    sub = "Tare ${trailerSpec?.tareTons ?: 6.8}t",
+                                    specLine = "${trailerSpec?.axleSpec ?: "3-Axle"} · ${"%.2f".format(buildConfig.equipmentType.rateBonus)}× rate · Tare ${trailerSpec?.tareTons ?: 6.8}t",
                                     priceTag = "$${formatCompact(trailerSpec?.trailerPrice ?: 34_000.0)}",
                                     accent = buildConfig.equipmentType.accent,
-                                    selected = true,
+                                    selected = false,
                                     thumbnailRes = trSprite?.drawableRes,
                                     thumbnailFit = true,
                                     onClick = {
                                         showRigBay = true
-                                        activeConfigTab = DealerConfigTab.TRAILER
+                                        rigSubTab = 0
+                                        activeConfigTab = DealerConfigTab.RIG_TIRES
                                     },
                                 )
                             }
                             item {
-                                ShowroomPartCard(
-                                    eyebrow = "POWERTRAIN",
-                                    title = buildConfig.engine.displayName,
-                                    metric = "${buildConfig.engine.hp} HP · ${buildConfig.engine.torqueNm} Nm",
-                                    sub = buildConfig.engine.euroStandard,
-                                    priceTag = if (buildConfig.engine.cost == 0.0) "BASE" else "+$${formatCompact(buildConfig.engine.cost)}",
-                                    accent = HighwayAmber,
-                                    selected = true,
-                                    thumbnailRes = MediaLibrary.Parts.forEngine(buildConfig.engine).previewRes,
-                                    onClick = {
-                                        showRigBay = true
-                                        activeConfigTab = DealerConfigTab.ENGINE
-                                    },
-                                )
-                            }
-                            item {
-                                ShowroomPartCard(
-                                    eyebrow = "CHASSIS FRAME",
-                                    title = buildConfig.chassis.displayName,
-                                    metric = "GCW ${buildConfig.chassis.gcwLimitTons.toInt()}t · Grip ${buildConfig.chassis.tractionRating}",
-                                    sub = "${buildConfig.chassis.axles} Axles (${buildConfig.chassis.drivenAxles} driven)",
-                                    priceTag = if (buildConfig.chassis.cost == 0.0) "BASE" else "+$${formatCompact(buildConfig.chassis.cost)}",
-                                    accent = buildConfig.chassis.accent,
-                                    selected = true,
-                                    thumbnailRes = MediaLibrary.Parts.forChassis(buildConfig.chassis).previewRes,
-                                    onClick = {
-                                        showRigBay = true
-                                        activeConfigTab = DealerConfigTab.CHASSIS
-                                    },
-                                )
-                            }
-                            item {
-                                ShowroomPartCard(
-                                    eyebrow = "CAB & PLATE",
-                                    title = buildConfig.cabin.displayName,
-                                    metric = "${buildConfig.tank.shortLabel} · $platePreview",
-                                    sub = "Tap to customize ID",
+                                StudioOptionRow(
+                                    eyebrow = "CAB SLEEPER & TIRES",
+                                    title = "${buildConfig.cabin.displayName} · ${buildConfig.tire.shortLabel}",
+                                    specLine = "Fatigue ${(liveSpecs.fatigueFactor * 100).roundToInt()}% · Grip ${(liveSpecs.gripSafetyFactor * 100).roundToInt()}% · Wear ${(liveSpecs.wearFactor * 100).roundToInt()}%",
                                     priceTag = "EDIT",
+                                    accent = SignalEmerald,
+                                    selected = false,
+                                    thumbnailRes = MediaLibrary.Parts.forTire(buildConfig.tire).previewRes,
+                                    onClick = {
+                                        showRigBay = true
+                                        rigSubTab = 2
+                                        activeConfigTab = DealerConfigTab.RIG_TIRES
+                                    },
+                                )
+                            }
+                            item {
+                                StudioOptionRow(
+                                    eyebrow = "PAINT & REGISTRY",
+                                    title = "${liveryPreset.name} · $platePreview",
+                                    specLine = "${liveryPreset.finishTag} · Upkeep $${liveSpecs.upkeepPerHour.toInt()}/hr",
+                                    priceTag = "CUSTOMIZE",
                                     accent = liveryColor,
                                     selected = false,
-                                    thumbnailRes = MediaLibrary.Parts.forCabin(buildConfig.cabin).previewRes,
-                                    onClick = { showPlateDialog = true },
+                                    onClick = {
+                                        showRigBay = true
+                                        activeConfigTab = DealerConfigTab.PAINT_ID
+                                    },
                                 )
                             }
                         } else {
                             item {
-                                ShowroomPartCard(
+                                StudioOptionRow(
                                     eyebrow = "FACTORY SPEC",
                                     title = activeModel.defaultEquipment.displayName,
-                                    metric = "${activeModel.payloadTons.toInt()}t · ${activeModel.cruiseSpeedKmh.toInt()} km/h",
-                                    sub = activeModel.engineSpec,
+                                    specLine = "${activeModel.payloadTons.toInt()}t · ${activeModel.cruiseSpeedKmh.toInt()} km/h · ${activeModel.engineSpec}",
                                     priceTag = "READY",
                                     accent = accent,
                                     selected = true,
@@ -934,11 +915,10 @@ fun DealershipScreen(
                                 )
                             }
                             item {
-                                ShowroomPartCard(
+                                StudioOptionRow(
                                     eyebrow = "OPERATIONS",
                                     title = "Range & Efficiency",
-                                    metric = "${activeModel.maxRangeKm} km · ${activeModel.fuelBurnPerKm} L/km",
-                                    sub = "ECO ${activeModel.co2Rating}",
+                                    specLine = "${activeModel.maxRangeKm} km · ${activeModel.fuelBurnPerKm} L/km · ECO ${activeModel.co2Rating}",
                                     priceTag = "$${activeModel.upkeepPerHour.toInt()}/HR",
                                     accent = MaritimeCyan,
                                     selected = false,
@@ -949,178 +929,200 @@ fun DealershipScreen(
                     }
                 }
 
-                DealerConfigTab.TRAILER -> {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(EquipmentType.forMode(TransportMode.ROAD), key = { it.name }) { eq ->
-                            val spec = RealTrailerCatalog.specFor(eq)
-                            val trSprite = RigSpriteLibrary.resolveTrailer(eq)
-                            val isSel = buildConfig.equipmentType == eq
-                            ShowroomPartCard(
-                                eyebrow = eq.shortLabel,
-                                title = spec?.oemName ?: eq.displayName,
-                                metric = "${spec?.axleSpec ?: "3-Axle"} · ${"%.2f".format(eq.rateBonus)}× rate",
-                                sub = "Tare ${spec?.tareTons ?: 6.8}t",
-                                priceTag = "$${formatCompact(spec?.trailerPrice ?: 34_000.0)}",
-                                accent = eq.accent,
-                                selected = isSel,
-                                thumbnailRes = trSprite?.drawableRes,
-                                thumbnailFit = true,
-                                testTag = "dealer_trailer_${eq.name.lowercase(Locale.US)}",
-                                onClick = { buildConfig = buildConfig.copy(equipmentType = eq) },
-                            )
+                DealerConfigTab.POWER -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        StudioSubSectionPills(
+                            labels = listOf("Engine", "Chassis", "Fuel Tank"),
+                            selectedIdx = powerSubTab,
+                            accent = when (powerSubTab) {
+                                0 -> HighwayAmber
+                                1 -> MaritimeCyan
+                                else -> HighwayAmber
+                            },
+                            onSelect = { powerSubTab = it },
+                        )
+                        when (powerSubTab) {
+                            0 -> {
+                                val engines = if (showAllEngines) EngineOption.entries else EngineOption.forBrand(activeBrand.id)
+                                LazyColumn(
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(engines, key = { it.name }) { eng ->
+                                        val spdSign = if (eng.speedBonusKmh >= 0) "+" else ""
+                                        StudioOptionRow(
+                                            eyebrow = "${eng.shortLabel} · ${eng.euroStandard}",
+                                            title = eng.displayName,
+                                            specLine = "${eng.torqueNm} Nm · ${eng.displacementL}L · Spd $spdSign${eng.speedBonusKmh.toInt()} km/h",
+                                            priceTag = if (eng.cost == 0.0) "BASE" else "+$${formatCompact(eng.cost)}",
+                                            accent = HighwayAmber,
+                                            selected = buildConfig.engine == eng,
+                                            thumbnailRes = MediaLibrary.Parts.forEngine(eng).previewRes,
+                                            testTag = "dealer_engine_${eng.name.lowercase(Locale.US)}",
+                                            onClick = { buildConfig = buildConfig.copy(engine = eng) },
+                                        )
+                                    }
+                                    item(key = "toggle_all_engines") {
+                                        StudioOptionRow(
+                                            eyebrow = "CROSS-OEM ENGINE POOL",
+                                            title = if (showAllEngines) "Filter to ${activeBrand.name} Factory Engines" else "Show All 8 Cross-Brand Engines",
+                                            specLine = if (showAllEngines) "Factory OEM specs only" else "Unlock V8 & heavy-haul blocks",
+                                            priceTag = if (showAllEngines) "FILTER" else "+ALL",
+                                            accent = MaritimeCyan,
+                                            selected = showAllEngines,
+                                            onClick = { showAllEngines = !showAllEngines },
+                                        )
+                                    }
+                                }
+                            }
+                            1 -> {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(ChassisConfig.entries, key = { it.name }) { ch ->
+                                        StudioOptionRow(
+                                            eyebrow = "${ch.shortLabel} · ${ch.axles} AXLES (${ch.drivenAxles} DRIVEN)",
+                                            title = ch.displayName,
+                                            specLine = "GCW ${ch.gcwLimitTons.toInt()}t · +${ch.payloadBonusTons.toInt()}t · Wear ${(ch.wearFactor * 100).roundToInt()}% · Grip ${ch.tractionRating}",
+                                            priceTag = if (ch.cost == 0.0) "BASE" else "+$${formatCompact(ch.cost)}",
+                                            accent = ch.accent,
+                                            selected = buildConfig.chassis == ch,
+                                            thumbnailRes = MediaLibrary.Parts.forChassis(ch).previewRes,
+                                            testTag = "dealer_chassis_${ch.name.lowercase(Locale.US)}",
+                                            onClick = { buildConfig = buildConfig.copy(chassis = ch) },
+                                        )
+                                    }
+                                }
+                            }
+                            else -> {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(TankOption.entries, key = { it.name }) { tnk ->
+                                        StudioOptionRow(
+                                            eyebrow = "FUEL RESERVE · ${tnk.liters} LITERS",
+                                            title = tnk.displayName,
+                                            specLine = tnk.engineeringNote,
+                                            priceTag = if (tnk.cost == 0.0) "BASE" else "+$${formatCompact(tnk.cost)}",
+                                            accent = HighwayAmber,
+                                            selected = buildConfig.tank == tnk,
+                                            thumbnailRes = MediaLibrary.Parts.forTank(tnk).previewRes,
+                                            testTag = "dealer_tank_${tnk.name.lowercase(Locale.US)}",
+                                            onClick = { buildConfig = buildConfig.copy(tank = tnk) },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                DealerConfigTab.ENGINE -> {
-                    val engines = if (showAllEngines) EngineOption.entries else EngineOption.forBrand(activeBrand.id)
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(engines, key = { it.name }) { eng ->
-                            ShowroomPartCard(
-                                eyebrow = eng.shortLabel,
-                                title = eng.displayName,
-                                metric = "${eng.torqueNm} Nm · ${eng.displacementL}L",
-                                sub = "Spd ${if (eng.speedBonusKmh >= 0) "+" else ""}${eng.speedBonusKmh} km/h",
-                                priceTag = if (eng.cost == 0.0) "BASE" else "+$${formatCompact(eng.cost)}",
-                                accent = HighwayAmber,
-                                selected = buildConfig.engine == eng,
-                                thumbnailRes = MediaLibrary.Parts.forEngine(eng).previewRes,
-                                testTag = "dealer_engine_${eng.name.lowercase(Locale.US)}",
-                                onClick = { buildConfig = buildConfig.copy(engine = eng) },
-                            )
-                        }
-                        item {
-                            ShowroomPartCard(
-                                eyebrow = "CROSS-OEM",
-                                title = if (showAllEngines) "${activeBrand.name} Only" else "Show All 8 Engines",
-                                metric = if (showAllEngines) "Factory engine pool" else "V8 & heavy diesel specs",
-                                sub = "Tap to toggle",
-                                priceTag = if (showAllEngines) "FILTER" else "+ALL",
-                                accent = MaritimeCyan,
-                                selected = showAllEngines,
-                                onClick = { showAllEngines = !showAllEngines },
-                            )
-                        }
-                    }
-                }
-
-                DealerConfigTab.CHASSIS -> {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(ChassisConfig.entries, key = { it.name }) { ch ->
-                            ShowroomPartCard(
-                                eyebrow = ch.shortLabel,
-                                title = ch.displayName,
-                                metric = "GCW ${ch.gcwLimitTons.toInt()}t · +${ch.payloadBonusTons.toInt()}t",
-                                sub = "Wear ${(ch.wearFactor * 100).roundToInt()}% · Grip ${ch.tractionRating}",
-                                priceTag = if (ch.cost == 0.0) "BASE" else "+$${formatCompact(ch.cost)}",
-                                accent = ch.accent,
-                                selected = buildConfig.chassis == ch,
-                                thumbnailRes = MediaLibrary.Parts.forChassis(ch).previewRes,
-                                testTag = "dealer_chassis_${ch.name.lowercase(Locale.US)}",
-                                onClick = { buildConfig = buildConfig.copy(chassis = ch) },
-                            )
-                        }
-                    }
-                }
-
-                DealerConfigTab.CABIN_TANKS -> {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(CabinOption.entries, key = { "cab_${it.name}" }) { cab ->
-                            ShowroomPartCard(
-                                eyebrow = "CAB · ${cab.sleeperBunks} BUNK",
-                                title = cab.displayName,
-                                metric = "Fatigue ${(cab.fatigueFactor * 100).roundToInt()}% · Aero ${(cab.aeroFuelFactor * 100).roundToInt()}%",
-                                sub = cab.engineeringNote,
-                                priceTag = if (cab.cost == 0.0) "BASE" else "+$${formatCompact(cab.cost)}",
-                                accent = SignalEmerald,
-                                selected = buildConfig.cabin == cab,
-                                thumbnailRes = MediaLibrary.Parts.forCabin(cab).previewRes,
-                                testTag = "dealer_cabin_${cab.name.lowercase(Locale.US)}",
-                                onClick = { buildConfig = buildConfig.copy(cabin = cab) },
-                            )
-                        }
-                        items(TankOption.entries, key = { "tnk_${it.name}" }) { tnk ->
-                            ShowroomPartCard(
-                                eyebrow = "FUEL TANK",
-                                title = tnk.displayName,
-                                metric = "${tnk.liters}L Diesel Reserve",
-                                sub = tnk.engineeringNote,
-                                priceTag = if (tnk.cost == 0.0) "BASE" else "+$${formatCompact(tnk.cost)}",
-                                accent = HighwayAmber,
-                                selected = buildConfig.tank == tnk,
-                                thumbnailRes = MediaLibrary.Parts.forTank(tnk).previewRes,
-                                testTag = "dealer_tank_${tnk.name.lowercase(Locale.US)}",
-                                onClick = { buildConfig = buildConfig.copy(tank = tnk) },
-                            )
+                DealerConfigTab.RIG_TIRES -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        StudioSubSectionPills(
+                            labels = listOf("Trailer", "Cabin", "Tires"),
+                            selectedIdx = rigSubTab,
+                            accent = when (rigSubTab) {
+                                0 -> buildConfig.equipmentType.accent
+                                1 -> SignalEmerald
+                                else -> buildConfig.tire.rimAccent
+                            },
+                            onSelect = { rigSubTab = it },
+                        )
+                        when (rigSubTab) {
+                            0 -> {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(EquipmentType.forMode(TransportMode.ROAD), key = { it.name }) { eq ->
+                                        val spec = RealTrailerCatalog.specFor(eq)
+                                        val trSprite = RigSpriteLibrary.resolveTrailer(eq)
+                                        StudioOptionRow(
+                                            eyebrow = "${eq.shortLabel} · ${spec?.axleSpec ?: "3-Axle"}",
+                                            title = spec?.oemName ?: eq.displayName,
+                                            specLine = "${"%.2f".format(eq.rateBonus)}× rate · Tare ${spec?.tareTons ?: 6.8}t · ${eq.tagline}",
+                                            priceTag = "$${formatCompact(spec?.trailerPrice ?: 34_000.0)}",
+                                            accent = eq.accent,
+                                            selected = buildConfig.equipmentType == eq,
+                                            thumbnailRes = trSprite?.drawableRes,
+                                            thumbnailFit = true,
+                                            testTag = "dealer_trailer_${eq.name.lowercase(Locale.US)}",
+                                            onClick = { buildConfig = buildConfig.copy(equipmentType = eq) },
+                                        )
+                                    }
+                                }
+                            }
+                            1 -> {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(CabinOption.entries, key = { it.name }) { cab ->
+                                        StudioOptionRow(
+                                            eyebrow = "SLEEPER CAB · ${cab.sleeperBunks} BUNK",
+                                            title = cab.displayName,
+                                            specLine = "Fatigue ${(cab.fatigueFactor * 100).roundToInt()}% · Aero ${(cab.aeroFuelFactor * 100).roundToInt()}% · ${cab.engineeringNote}",
+                                            priceTag = if (cab.cost == 0.0) "BASE" else "+$${formatCompact(cab.cost)}",
+                                            accent = SignalEmerald,
+                                            selected = buildConfig.cabin == cab,
+                                            thumbnailRes = MediaLibrary.Parts.forCabin(cab).previewRes,
+                                            testTag = "dealer_cabin_${cab.name.lowercase(Locale.US)}",
+                                            onClick = { buildConfig = buildConfig.copy(cabin = cab) },
+                                        )
+                                    }
+                                }
+                            }
+                            else -> {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(TireOption.entries, key = { it.name }) { tir ->
+                                        StudioOptionRow(
+                                            eyebrow = "TIRES · ${tir.shortLabel}",
+                                            title = tir.displayName,
+                                            specLine = "Grip ${(tir.gripSafetyFactor * 100).roundToInt()}% · Fuel Burn ${(tir.rollingFuelFactor * 100).roundToInt()}% · ${tir.engineeringNote}",
+                                            priceTag = if (tir.cost == 0.0) "BASE" else "+$${formatCompact(tir.cost)}",
+                                            accent = tir.rimAccent,
+                                            selected = buildConfig.tire == tir,
+                                            thumbnailRes = MediaLibrary.Parts.forTire(tir).previewRes,
+                                            testTag = "dealer_tire_${tir.name.lowercase(Locale.US)}",
+                                            onClick = { buildConfig = buildConfig.copy(tire = tir) },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                DealerConfigTab.TIRES_PAINT -> {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
+                DealerConfigTab.PAINT_ID -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
                     ) {
-                        items(TireOption.entries, key = { "tir_${it.name}" }) { tir ->
-                            ShowroomPartCard(
-                                eyebrow = "TIRE · ${tir.shortLabel}",
-                                title = tir.displayName,
-                                metric = "Safety ${(tir.gripSafetyFactor * 100).roundToInt()}% · Burn ${(tir.rollingFuelFactor * 100).roundToInt()}%",
-                                sub = tir.engineeringNote,
-                                priceTag = if (tir.cost == 0.0) "BASE" else "+$${formatCompact(tir.cost)}",
-                                accent = tir.rimAccent,
-                                selected = buildConfig.tire == tir,
-                                thumbnailRes = MediaLibrary.Parts.forTire(tir).previewRes,
-                                testTag = "dealer_tire_${tir.name.lowercase(Locale.US)}",
-                                onClick = { buildConfig = buildConfig.copy(tire = tir) },
-                            )
-                        }
-                        items(VEHICLE_LIVERY_DETAILS.indices.toList(), key = { "liv_$it" }) { idx ->
-                            val preset = VEHICLE_LIVERY_DETAILS[idx]
-                            val cardAccent = if (preset.isFactoryOem) accent else preset.uiAccent
-                            ShowroomPartCard(
-                                eyebrow = if (preset.isFactoryOem) "OEM STOCK" else "CAB PAINT",
-                                title = preset.name,
-                                metric = preset.finishTag,
-                                sub = if (preset.isFactoryOem) "Original factory coat" else "Full metallic cab spray",
-                                priceTag = if (preset.isFactoryOem) "OEM" else "FREE",
-                                accent = cardAccent,
-                                selected = buildConfig.liveryIndex == idx,
-                                paintSwatch = preset.paintColor,
-                                onClick = { buildConfig = buildConfig.copy(liveryIndex = idx) },
-                            )
-                        }
-                        item(key = "stamp_plate_tile") {
-                            ShowroomPartCard(
-                                eyebrow = "PLATE REGISTRY",
-                                title = platePreview,
-                                metric = "Custom Transit Plate",
-                                sub = "Tap to stamp plate",
-                                priceTag = "STAMP",
-                                accent = HighwayAmber,
-                                selected = true,
-                                thumbnailRes = MediaLibrary.World.govCenter.imageRes,
-                                testTag = "dealer_plate_stamp_tile",
-                                onClick = { showPlateDialog = true },
-                            )
-                        }
+                        StudioPaintAndPlatePanel(
+                            selectedLiveryIndex = buildConfig.liveryIndex,
+                            brandAccent = accent,
+                            platePreview = platePreview,
+                            isGovRegistered = false,
+                            plateEnabled = true,
+                            plateSubLabel = "Tap to customize showroom delivery plate",
+                            platePriceLabel = "STAMP",
+                            plateTestTag = "dealer_plate_stamp_tile",
+                            onSelectLivery = { idx -> buildConfig = buildConfig.copy(liveryIndex = idx) },
+                            onPlateClick = { showPlateDialog = true },
+                        )
                     }
                 }
             }

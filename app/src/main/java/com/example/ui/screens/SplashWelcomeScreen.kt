@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.CompanyLogoCatalog
 import com.example.game.MeridianUiState
 import com.example.game.WorldCatalog
 import com.example.game.formatCompact
@@ -234,11 +235,30 @@ fun SplashWelcomeScreen(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        val savedLogo = CompanyLogoCatalog.forIndex(uiState.companyLogoIndex)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF0A1426))
+                                    .border(1.5.dp, savedLogo.accent, CircleShape)
+                                    .padding(2.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                MeridianAsyncImage(
+                                    modelRes = savedLogo.drawableRes,
+                                    contentDescription = "${uiState.companyName} logo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape),
+                                )
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "WELCOME BACK, CEO",

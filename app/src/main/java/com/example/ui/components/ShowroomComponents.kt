@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -45,18 +46,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.Hub
 import com.example.game.formatCompact
+import com.example.ui.theme.HighwayAmber
 import com.example.ui.theme.InkDark
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkSecondary
@@ -976,7 +980,7 @@ fun ShowroomPurchaseDock(
                     )
                     Spacer(Modifier.width(6.dp))
                     Column(horizontalAlignment = Alignment.Start) {
-                        Text(
+                    Text(
                             text = "$secondaryLabel · $${formatCompact(secondaryAmount)}",
                             fontFamily = SpaceGroteskFont,
                             fontWeight = FontWeight.Bold,
@@ -1000,3 +1004,578 @@ fun ShowroomPurchaseDock(
         }
     }
 }
+
+/**
+ * Slim single-row live vehicle performance telemetry bar used in the uncrowded configurator layout.
+ */
+@Composable
+fun StudioCompactSpecBar(
+    items: List<ShowroomSpecItem>,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(ShowroomSurface),
+    ) {
+        HorizontalDivider(color = ShowroomHairline)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { idx, spec ->
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Text(
+                        text = spec.label,
+                        style = MonoSmall.copy(
+                            color = InkMuted,
+                            fontSize = 7.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.9.sp,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = spec.value,
+                            style = MonoMedium.copy(
+                                color = spec.accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!spec.delta.isNullOrBlank()) {
+                            Text(
+                                text = spec.delta,
+                                style = MonoSmall.copy(
+                                    color = if (spec.deltaPositive) SignalEmerald else Color(0xFFFF7043),
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                if (idx < items.lastIndex) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(22.dp)
+                            .background(ShowroomHairline),
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = ShowroomHairline)
+    }
+}
+
+/**
+ * Balanced non-scrolling equal-width studio category tabs (4 pillars max — zero tab clutter).
+ */
+@Composable
+fun StudioCategoryTabBar(
+    labels: List<String>,
+    selectedIdx: Int,
+    accent: Color,
+    testTagPrefix: String,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(ShowroomAbyss),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            labels.forEachIndexed { idx, label ->
+                val active = idx == selectedIdx
+                val labelColor by animateColorAsState(
+                    targetValue = if (active) InkWhite else InkMuted,
+                    animationSpec = tween(160),
+                    label = "studio_tab_$idx",
+                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clickable { onSelect(idx) }
+                        .padding(vertical = 6.dp)
+                        .testTag("${testTagPrefix}_$idx"),
+                ) {
+                    Text(
+                        text = label,
+                        fontFamily = SpaceGroteskFont,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.7.sp,
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(if (active) 30.dp else 0.dp)
+                            .height(2.5.dp)
+                            .clip(CircleShape)
+                            .background(if (active) accent else Color.Transparent),
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = ShowroomHairline)
+    }
+}
+
+/**
+ * Calm segmented sub-category switcher separating Engine / Chassis / Fuel Tank or Trailer / Cabin / Tires.
+ */
+@Composable
+fun StudioSubSectionPills(
+    labels: List<String>,
+    selectedIdx: Int,
+    accent: Color,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Color(0xFF070D17))
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        labels.forEachIndexed { idx, label ->
+            val selected = idx == selectedIdx
+            val pillBg by animateColorAsState(
+                targetValue = if (selected) accent.copy(alpha = 0.18f) else Color(0xFF0E1624),
+                animationSpec = tween(160),
+                label = "subpill_bg_$idx",
+            )
+            Surface(
+                onClick = { onSelect(idx) },
+                shape = RoundedCornerShape(100.dp),
+                color = pillBg,
+                border = BorderStroke(
+                    1.dp,
+                    if (selected) accent.copy(alpha = 0.80f) else ShowroomHairline,
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize(),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = label,
+                        fontFamily = SpaceGroteskFont,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 11.sp,
+                        color = if (selected) InkWhite else InkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Spacious, non-truncated single-focus list row card for hardware parts, trailers, cabs, tanks, and tires.
+ */
+@Composable
+fun StudioOptionRow(
+    eyebrow: String,
+    title: String,
+    specLine: String,
+    priceTag: String,
+    accent: Color,
+    selected: Boolean,
+    enabled: Boolean = true,
+    thumbnailRes: Int? = null,
+    thumbnailFit: Boolean = false,
+    testTag: String? = null,
+    onClick: () -> Unit,
+) {
+    val bgColor = if (selected) Color(0xFF121E32) else ShowroomElevated
+    val borderColor = if (selected) accent else ShowroomHairline
+
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .alpha(if (enabled) 1f else 0.52f)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (thumbnailRes != null) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 64.dp, height = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF070E1A))
+                        .border(1.dp, if (selected) accent.copy(alpha = 0.55f) else ShowroomHairline, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MeridianAsyncImage(
+                        modelRes = thumbnailRes,
+                        contentDescription = title,
+                        contentScale = if (thumbnailFit) ContentScale.Fit else ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(if (thumbnailFit) 4.dp else 0.dp),
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(38.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) accent else ShowroomHairlineStrong),
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = eyebrow,
+                    style = MonoSmall.copy(
+                        color = accent,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.7.sp,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = title,
+                    fontFamily = SpaceGroteskFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    color = InkWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = specLine,
+                    style = MonoSmall.copy(
+                        color = InkSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = priceTag,
+                    style = MonoSmall.copy(
+                        color = if (selected) SignalEmerald else accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            if (selected) SignalEmerald.copy(alpha = 0.14f)
+                            else Color(0x16FFFFFF),
+                        )
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Selected",
+                        tint = accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Dedicated, uncrowded Automotive Paint Booth + License Plate Registry panel.
+ * Separates metallic cab paint swatches cleanly into a 4x2 grid away from tires & hardware.
+ */
+@Composable
+fun StudioPaintAndPlatePanel(
+    selectedLiveryIndex: Int,
+    brandAccent: Color,
+    platePreview: String,
+    isGovRegistered: Boolean,
+    plateEnabled: Boolean,
+    plateSubLabel: String,
+    platePriceLabel: String,
+    plateTestTag: String,
+    onSelectLivery: (Int) -> Unit,
+    onPlateClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val activePreset = VEHICLE_LIVERY_DETAILS.getOrElse(selectedLiveryIndex) { VEHICLE_LIVERY_DETAILS.first() }
+    val activeAccent = resolveLiveryAccent(selectedLiveryIndex, brandAccent)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 1. Metallic Exterior Paint Section
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(ShowroomElevated)
+                .border(1.dp, ShowroomHairline, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = null,
+                        tint = activeAccent,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "CAB EXTERIOR PAINT",
+                        style = MonoSmall.copy(
+                            color = InkMuted,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.9.sp,
+                        ),
+                    )
+                }
+                Text(
+                    text = "${activePreset.name} · ${if (activePreset.isFactoryOem) "OEM" else "FREE"}",
+                    style = MonoSmall.copy(
+                        color = activeAccent,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            // 4 x 2 Grid of Large Glossy Paint Pucks
+            VEHICLE_LIVERY_DETAILS.chunked(4).forEachIndexed { rowIdx, rowPresets ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowPresets.forEachIndexed { colIdx, preset ->
+                        val idx = rowIdx * 4 + colIdx
+                        val selected = selectedLiveryIndex == idx
+                        val shortName = when {
+                            preset.isFactoryOem -> "Factory"
+                            else -> preset.name.substringAfterLast(' ')
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) Color(0xFF17253B) else Color.Transparent)
+                                .border(
+                                    1.dp,
+                                    if (selected) resolveLiveryAccent(idx, brandAccent).copy(alpha = 0.85f) else Color.Transparent,
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .clickable { onSelectLivery(idx) }
+                                .padding(vertical = 6.dp)
+                                .testTag("paint_booth_swatch_$idx"),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            0.0f to preset.paintColor.copy(alpha = 0.84f),
+                                            0.32f to Color.White.copy(alpha = 0.56f),
+                                            0.58f to preset.paintColor,
+                                            1.0f to Color(0xFF04070D),
+                                        ),
+                                    )
+                                    .border(
+                                        width = if (selected) 2.2.dp else 1.dp,
+                                        color = if (selected) Color.White else Color.White.copy(alpha = 0.28f),
+                                        shape = CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (preset.isFactoryOem) {
+                                    Text(
+                                        text = "OEM",
+                                        style = MonoSmall.copy(
+                                            color = InkWhite,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        ),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = shortName,
+                                style = MonoSmall.copy(
+                                    color = if (selected) InkWhite else InkSecondary,
+                                    fontSize = 9.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Clean License Plate Section (Separated from Paint Swatches)
+        Surface(
+            onClick = onPlateClick,
+            enabled = plateEnabled,
+            shape = RoundedCornerShape(14.dp),
+            color = ShowroomElevated,
+            border = BorderStroke(1.dp, ShowroomHairline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .alpha(if (plateEnabled) 1f else 0.55f)
+                .testTag(plateTestTag),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(5.dp),
+                        color = Color(0xFFF3F6FA),
+                        border = BorderStroke(1.2.dp, Color(0xFF0F172A)),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .width(14.dp)
+                                    .height(22.dp)
+                                    .background(if (isGovRegistered) Color(0xFF1D4ED8) else Color(0xFFD97706)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (isGovRegistered) "EU" else "TR",
+                                    color = Color.White,
+                                    fontSize = 6.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                            Text(
+                                text = platePreview,
+                                color = Color(0xFF0F172A),
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = if (isGovRegistered) "GOV REGISTERED PLATE" else "TRANSIT PLATE REGISTRY",
+                            style = MonoSmall.copy(
+                                color = InkWhite,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        )
+                        Text(
+                            text = plateSubLabel,
+                            style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Text(
+                    text = platePriceLabel,
+                    style = MonoSmall.copy(
+                        color = HighwayAmber,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(HighwayAmber.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+

@@ -72,8 +72,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         id = eventIdCounter++,
                         day = base.gameDay,
                         hour = base.gameHourFloat.toInt(),
-                        title = "Europe Shift Resumed",
-                        detail = "${base.fleet.size} fleet units synced to live 3× GPS.",
+                        title = "Operations Resumed",
+                        detail = "${base.fleet.size} fleet vehicles ready on the map.",
                         severity = EventSeverity.INFO,
                     ),
                 )
@@ -480,8 +480,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             }
             val mins = (elapsedRealSec / 60.0).toInt()
             if (mins >= 1) {
+                val hoursAway = String.format(java.util.Locale.US, "%.1f", offlineHours)
                 _uiState.update {
-                    it.copy(lastToast = "Welcome back! Synced ${mins}m real time (${String.format(java.util.Locale.US, "%.1f", offlineHours)}h at 3×).")
+                    it.copy(lastToast = "Welcome back! Your fleet stayed active for $hoursAway in-game hours while you were away.")
                 }
             }
         }
@@ -508,6 +509,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
 
     fun completeSetupWizard(
         companyName: String,
+        companyLogoIndex: Int = 0,
         region: WorldRegion = WorldRegion.EUROPE,
         freeHqCode: String,
         destCode: String,
@@ -515,6 +517,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         starterTemplate: FleetTemplate,
     ) {
         val cleanName = companyName.trim().ifBlank { "Meridian Europe" }.take(28)
+        val safeLogoIndex = companyLogoIndex.coerceIn(0, CompanyLogoCatalog.presets.lastIndex)
         val hqHub = WorldCatalog.hubsByCode[freeHqCode] ?: WorldCatalog.hubsByCode.getValue("WAW")
         val destHub = WorldCatalog.hubsByCode[destCode]?.takeIf { it.code != hqHub.code }
             ?: WorldCatalog.activeRegionHubs.first { it.code != hqHub.code }
@@ -621,6 +624,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         val initialContracts = (listOf(starterContract) + buildContractsForHubs(starterHubs, ownedModes, 1.62, 0.94, routes, ownedEquipment))
         val fresh = MeridianUiState(
             companyName = cleanName,
+            companyLogoIndex = safeLogoIndex,
             hqHubCode = hqHub.code,
             activeRegion = region,
             activeDivision = starterTemplate.mode,
@@ -650,19 +654,76 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     severity = EventSeverity.SUCCESS,
                 ),
             ),
-            lastToast = "Founder Bonus +$${formatCompact(founderBonusCash)} & +$founderBonusGold Gold! ${starterUnit.callsign} ready at ${hqHub.code}.",
+            lastToast = "Company launched! +$${formatCompact(founderBonusCash)} & +$founderBonusGold Gold bonus — ${starterUnit.callsign} is ready at ${hqHub.name}.",
         )
         saveStore.save(fresh)
         _uiState.value = fresh
     }
 
+    fun selectCompanyLogo(logoIndex: Int) {
+        _uiState.update { s ->
+            val safeIdx = logoIndex.coerceIn(0, CompanyLogoCatalog.presets.lastIndex)
+            if (s.companyLogoIndex == safeIdx) return@update s
+            val preset = CompanyLogoCatalog.forIndex(safeIdx)
+            val updated = s.copy(
+                companyLogoIndex = safeIdx,
+                sfxEvent = GameSfx.TAP_CLICK to System.nanoTime(),
+                lastToast = "Company emblem updated to ${preset.name}.",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun renameCompany(newName: String) {
+        _uiState.update { s ->
+            val cleanName = newName.trim().take(28)
+            if (cleanName.length < 2) {
+                return@update s.copy(
+                    sfxEvent = GameSfx.REACTION_ALERT to System.nanoTime(),
+                    lastToast = "Enter at least 2 characters for your company name.",
+                )
+            }
+            if (cleanName == s.companyName) {
+                return@update s.copy(
+                    sfxEvent = GameSfx.REACTION_ALERT to System.nanoTime(),
+                    lastToast = "Choose a different name from your current company name.",
+                )
+            }
+            if (s.gold < COMPANY_RENAME_GOLD_COST) {
+                return@update s.copy(
+                    sfxEvent = GameSfx.REACTION_ALERT to System.nanoTime(),
+                    lastToast = "You need $COMPANY_RENAME_GOLD_COST Gold to rename your company.",
+                )
+            }
+            val updated = s.copy(
+                companyName = cleanName,
+                gold = s.gold - COMPANY_RENAME_GOLD_COST,
+                events = (listOf(
+                    GameEvent(
+                        id = eventIdCounter++,
+                        day = s.gameDay,
+                        hour = s.gameHourFloat.toInt(),
+                        title = "Company Renamed: $cleanName",
+                        detail = "Corporate charter updated (-$COMPANY_RENAME_GOLD_COST Gold).",
+                        severity = EventSeverity.INFO,
+                    ),
+                ) + s.events).take(20),
+                sfxEvent = GameSfx.CASH_EARNED to System.nanoTime(),
+                lastToast = "Company renamed to $cleanName (-$COMPANY_RENAME_GOLD_COST Gold).",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
     fun openRoute(originCode: String, destCode: String, mode: TransportMode) {
         _uiState.update { s ->
             if (originCode !in s.unlockedHubCodes) {
-                return@update s.copy(lastToast = "Unlock $originCode hub before opening routes from it.")
+                return@update s.copy(lastToast = "Open the $originCode hub first before starting routes from it.")
             }
             val quote = WorldCatalog.calculateRouteQuote(originCode, destCode, mode)
-                ?: return@update s.copy(lastToast = "${mode.shortLabel} route unavailable between $originCode and $destCode.")
+                ?: return@update s.copy(lastToast = "No ${mode.shortLabel.lowercase()} route is available between $originCode and $destCode.")
             val alreadyOpen = s.openedRoutes.any { rt ->
                 rt.mode == mode && (
                     (rt.originCode == originCode && rt.destCode == destCode) ||
@@ -670,10 +731,10 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     )
             }
             if (alreadyOpen) {
-                return@update s.copy(lastToast = "${mode.shortLabel} corridor $originCode ↔ $destCode is already open.")
+                return@update s.copy(lastToast = "The route between $originCode and $destCode is already open.")
             }
             if (s.cash < quote.purchaseCost) {
-                return@update s.copy(lastToast = "Need $${formatCompact(quote.purchaseCost)} to open $originCode → $destCode.")
+                return@update s.copy(lastToast = "You need $${formatCompact(quote.purchaseCost)} to open the $originCode → $destCode route.")
             }
             val opened = quote.copy(openedDay = s.gameDay)
             val newRoutes = listOf(opened) + s.openedRoutes
@@ -698,7 +759,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         severity = EventSeverity.SUCCESS,
                     ),
                 ) + s.events).take(20),
-                lastToast = "Opened ${mode.shortLabel} route $originCode ↔ $destCode!",
+                lastToast = "New route opened between $originCode and $destCode!",
             )
             saveStore.save(updated)
             updated
@@ -722,7 +783,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         severity = EventSeverity.INFO,
                     ),
                 ) + s.events).take(20),
-                lastToast = "Closed ${route.originCode} ↔ ${route.destCode} (+$${formatCompact(refund)} refund).",
+                lastToast = "Closed the ${route.originCode} – ${route.destCode} route (+$${formatCompact(refund)} refunded).",
             )
             saveStore.save(updated)
             updated
@@ -732,7 +793,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     fun refreshDispatchBoard(mode: TransportMode, fee: Double = DISPATCH_REFRESH_FEE) {
         _uiState.update { s ->
             if (s.cash < fee) {
-                return@update s.copy(lastToast = "Need $${formatCompact(fee)} to refresh dispatch wire.")
+                return@update s.copy(lastToast = "You need $${formatCompact(fee)} to refresh available jobs.")
             }
             val ownedModes = s.fleet.map { it.mode }.toSet()
             val ownedEquipment = s.fleet.map { it.resolvedEquipment }.toSet()
@@ -752,7 +813,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val updated = s.copy(
                 cash = s.cash - fee,
                 contracts = fresh + otherContracts,
-                lastToast = "${mode.shortLabel} board refreshed with ${fresh.size} new manifests (-$${formatCompact(fee)}).",
+                lastToast = "Loaded ${fresh.size} new jobs (-$${formatCompact(fee)}).",
             )
             saveStore.save(updated)
             updated
@@ -764,7 +825,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         val dest = WorldCatalog.starterRoutesForHub(hq, TransportMode.ROAD).firstOrNull()?.destCode
             ?: WorldCatalog.activeRegionHubs.first { it.code != hq }.code
         val tpl = WorldCatalog.templates.first { it.modelId == "trk_fh16" }
-        completeSetupWizard(companyName, WorldRegion.EUROPE, hq, dest, TransportMode.ROAD, tpl)
+        completeSetupWizard(companyName, 0, WorldRegion.EUROPE, hq, dest, TransportMode.ROAD, tpl)
     }
 
     fun dismissWelcomeOverlay() {
@@ -932,13 +993,13 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             if (unit.status != UnitStatus.IDLE) return@update s
             if (unit.mode == TransportMode.ROAD && unit.isBobtail) {
                 return@update s.copy(
-                    lastToast = "${unit.callsign} has no trailer hitched. Attach a trailer in Fleet → Workshop Bay.",
+                    lastToast = "${unit.callsign} needs a trailer first. Attach one in the Garage Workshop.",
                 )
             }
             val unitRig = unit.resolvedEquipment
             if (!unitRig.canHaul(contract.equipmentType)) {
                 return@update s.copy(
-                    lastToast = "${unit.callsign} (${unitRig.shortLabel}) cannot haul ${contract.equipmentType.shortLabel}. Swap trailer in Garage.",
+                    lastToast = "${unit.callsign}'s ${unitRig.shortLabel} trailer can't carry ${contract.equipmentType.shortLabel} cargo. Switch trailers in Garage.",
                 )
             }
             val effectiveDistKm = if (unit.mode == TransportMode.ROAD) {
@@ -951,7 +1012,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val handling = originHub?.handlingFee ?: 400.0
             val upfrontCost = fuelCost + handling
             if (s.cash < upfrontCost) {
-                return@update s.copy(lastToast = "Insufficient cash for fuel & handling ($${formatCompact(upfrontCost)}).")
+                return@update s.copy(lastToast = "Not enough cash for fuel and loading ($${formatCompact(upfrontCost)}).")
             }
             val updatedFleet = s.fleet.map {
                 if (it.id == unitId) {
@@ -999,7 +1060,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     ),
                 ) + s.events).take(20),
                 sfxEvent = GameSfx.AIR_BRAKE_DISPATCH to System.nanoTime(),
-                lastToast = "${unit.callsign} hauling ${contract.productName} to ${contract.destCode}!",
+                lastToast = "${unit.callsign} is on its way to ${contract.destCode} with ${contract.productName}!",
             )
             saveStore.save(updated)
             updated
@@ -1057,7 +1118,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 TransportMode.AIR -> 420.0
             } + if (unit.status == UnitStatus.BROKEN_DOWN) 2200.0 else 400.0).roundToInt().toDouble()
             if (s.cash < cost) {
-                return@update s.copy(lastToast = "Need $${formatCompact(cost)} to service ${unit.callsign}.")
+                return@update s.copy(lastToast = "You need $${formatCompact(cost)} to repair ${unit.callsign}.")
             }
             val updatedFleet = s.fleet.map {
                 if (it.id == unitId) {
@@ -1076,7 +1137,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 lastToast = if (unit.status == UnitStatus.BROKEN_DOWN) {
                     "Roadside crew repaired ${unit.callsign} (-$${formatCompact(cost)})."
                 } else {
-                    "${unit.callsign} entered bay service (-$${formatCompact(cost)})."
+                    "${unit.callsign} is in the service bay for repairs (-$${formatCompact(cost)})."
                 },
             )
             saveStore.save(updated)
@@ -1093,7 +1154,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             }
             val updated = s.copy(
                 fleet = updatedFleet,
-                lastToast = "${unit.driverName} taking mandatory rest break.",
+                lastToast = "${unit.driverName} is resting before the next trip.",
             )
             saveStore.save(updated)
             updated
@@ -1109,7 +1170,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 TransportMode.AIR -> 460.0
             }) + 450.0).roundToInt().toDouble()
             if (s.cash < cost) {
-                return@update s.copy(lastToast = "Need $${formatCompact(cost)} for Check A.")
+                return@update s.copy(lastToast = "You need $${formatCompact(cost)} for maintenance.")
             }
             val next = s.copy(
                 cash = s.cash - cost,
@@ -1123,7 +1184,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         )
                     } else it
                 },
-                lastToast = "${unit.callsign} Check A complete (-$${formatCompact(cost)}).",
+                lastToast = "${unit.callsign} maintenance service complete (-$${formatCompact(cost)}).",
             )
             saveStore.save(next)
             next
@@ -1137,11 +1198,11 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val cashCost = (unit.effectivePurchasePrice * 0.095).roundToInt().toDouble()
             if (useGold) {
                 if (s.gold < goldCost) {
-                    return@update s.copy(lastToast = "Need $goldCost Gold for instant Check D.")
+                    return@update s.copy(lastToast = "You need $goldCost Gold for a full overhaul.")
                 }
             } else {
                 if (s.cash < cashCost) {
-                    return@update s.copy(lastToast = "Need $${formatCompact(cashCost)} for Check D.")
+                    return@update s.copy(lastToast = "You need $${formatCompact(cashCost)} for a full overhaul.")
                 }
             }
             val next = s.copy(
@@ -1160,9 +1221,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     } else it
                 },
                 lastToast = if (useGold) {
-                    "${unit.callsign} Check D Overhaul complete (-$goldCost Gold)!"
+                    "${unit.callsign} full overhaul complete (-$goldCost Gold)!"
                 } else {
-                    "${unit.callsign} Check D Overhaul complete (-$${formatCompact(cashCost)})."
+                    "${unit.callsign} full overhaul complete (-$${formatCompact(cashCost)})."
                 },
             )
             saveStore.save(next)
@@ -1174,10 +1235,10 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { s ->
             val unit = s.fleet.firstOrNull { it.id == unitId } ?: return@update s
             if (unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED) {
-                return@update s.copy(lastToast = "Cannot sell ${unit.callsign} while active on a route.")
+                return@update s.copy(lastToast = "Wait until ${unit.callsign} finishes its delivery before selling.")
             }
             if (s.fleet.size <= 1) {
-                return@update s.copy(lastToast = "Must keep at least 1 vehicle in your company.")
+                return@update s.copy(lastToast = "You must keep at least 1 vehicle in your fleet.")
             }
             val salePrice = unit.resaleValue.roundToInt().toDouble()
             // Never lose a trailer when selling its tractor — detach & park it at the hub yard!
@@ -1185,7 +1246,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val updatedTrailers = if (unit.mode == TransportMode.ROAD && !unit.isBobtail) {
                 val existing = s.attachedTrailerFor(unitId)
                 if (existing != null) {
-                    detachedNote = " ${existing.code} parked at ${unit.currentHubCode} yard."
+                    detachedNote = " Parked ${existing.code} at ${unit.currentHubCode}."
                     s.trailers.map {
                         if (it.id == existing.id) it.copy(hitchedToUnitId = null, currentHubCode = unit.currentHubCode) else it
                     }
@@ -1194,7 +1255,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     val trEq = unit.resolvedEquipment
                     val trCode = "TRL-$trId"
                     val trPrice = RealTrailerCatalog.specFor(trEq)?.trailerPrice ?: trEq.upfitCost
-                    detachedNote = " $trCode parked at ${unit.currentHubCode} yard."
+                    detachedNote = " Parked $trCode at ${unit.currentHubCode}."
                     s.trailers + OwnedTrailer(
                         id = "trl_${trId}_${System.currentTimeMillis() % 1000}",
                         code = trCode,
@@ -1228,7 +1289,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     ) {
         _uiState.update { s ->
             if (equipmentType.mode != TransportMode.ROAD) {
-                return@update s.copy(lastToast = "Standalone trailers are currently for the Road division.")
+                return@update s.copy(lastToast = "Trailers are only available for Road trucks.")
             }
             val safeHubCode = deliveryHubCode.takeIf { it in s.unlockedHubCodes }
                 ?: s.hqHubCode.takeIf { it in s.unlockedHubCodes }
@@ -1240,12 +1301,12 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val financedAmount = if (financeHalf) totalPrice - downPayment else 0.0
             if (s.cash < downPayment) {
                 return@update s.copy(
-                    lastToast = "Need $${formatCompact(downPayment)} to buy ${equipmentType.shortLabel} trailer.",
+                    lastToast = "You need $${formatCompact(downPayment)} to buy this trailer.",
                 )
             }
             if (financeHalf && s.loanDebt + financedAmount > s.creditLimit) {
                 return@update s.copy(
-                    lastToast = "Credit limit too low for $${formatCompact(financedAmount)} trailer financing.",
+                    lastToast = "Not enough credit available to finance this trailer.",
                 )
             }
             val trNum = trailerCounter++
@@ -1287,7 +1348,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     ),
                 ) + s.events).take(20),
                 sfxEvent = GameSfx.AIR_BRAKE_DISPATCH to System.nanoTime(),
-                lastToast = "${newTrailer.code} (${equipmentType.shortLabel}) delivered to $safeHubCode yard!",
+                lastToast = "New ${equipmentType.shortLabel} trailer (${newTrailer.code}) delivered to $safeHubCode!",
             )
             saveStore.save(updated)
             updated
@@ -1300,10 +1361,10 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val unit = s.fleet.firstOrNull { it.id == unitId } ?: return@update s
             if (unit.mode != TransportMode.ROAD) return@update s
             if (unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED) {
-                return@update s.copy(lastToast = "Cannot detach trailer while ${unit.callsign} is hauling.")
+                return@update s.copy(lastToast = "Finish the current delivery before detaching ${unit.callsign}'s trailer.")
             }
             if (unit.isBobtail) {
-                return@update s.copy(lastToast = "${unit.callsign} is already running bobtail.")
+                return@update s.copy(lastToast = "${unit.callsign} doesn't have a trailer attached.")
             }
             val existing = s.attachedTrailerFor(unitId)
             val detachedCode: String
@@ -1335,7 +1396,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 fleet = updatedFleet,
                 trailers = updatedTrailers,
                 sfxEvent = GameSfx.AIR_BRAKE_DISPATCH to System.nanoTime(),
-                lastToast = "Detached $detachedCode at ${unit.currentHubCode} yard. ${unit.callsign} is now bobtail.",
+                lastToast = "Parked $detachedCode at ${unit.currentHubCode}. ${unit.callsign} now has no trailer.",
             )
             saveStore.save(updated)
             updated
@@ -1349,10 +1410,10 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val trailer = s.trailers.firstOrNull { it.id == trailerId } ?: return@update s
             if (unit.mode != TransportMode.ROAD) return@update s
             if (unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED) {
-                return@update s.copy(lastToast = "Wait until ${unit.callsign} finishes its haul before hitching.")
+                return@update s.copy(lastToast = "Wait until ${unit.callsign} finishes its trip before attaching a trailer.")
             }
             if (trailer.hitchedToUnitId != null && trailer.hitchedToUnitId != unitId) {
-                return@update s.copy(lastToast = "${trailer.code} is currently hitched to another truck.")
+                return@update s.copy(lastToast = "${trailer.code} is already attached to another truck.")
             }
             val transferFee = if (trailer.currentHubCode != unit.currentHubCode) {
                 val distKm = WorldCatalog.distanceKm(trailer.currentHubCode, unit.currentHubCode)
@@ -1360,7 +1421,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             } else 0.0
             if (s.cash < transferFee) {
                 return@update s.copy(
-                    lastToast = "Need $${formatCompact(transferFee)} to reposition ${trailer.code} to ${unit.currentHubCode}.",
+                    lastToast = "You need $${formatCompact(transferFee)} to move ${trailer.code} to ${unit.currentHubCode}.",
                 )
             }
 
@@ -1416,14 +1477,14 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 } else it
             }
 
-            val feeNote = if (transferFee > 0.0) " (move -$${formatCompact(transferFee)})" else " (FREE)"
+            val feeNote = if (transferFee > 0.0) " (move fee -$${formatCompact(transferFee)})" else ""
             val updated = s.copy(
                 cash = s.cash - transferFee,
                 totalMaintenanceExpense = s.totalMaintenanceExpense + transferFee,
                 fleet = updatedFleet,
                 trailers = nextTrailers,
                 sfxEvent = GameSfx.WRENCH_INSTALL to System.nanoTime(),
-                lastToast = "Hitched ${trailer.code} (${trailer.equipmentType.shortLabel}) to ${unit.callsign}$feeNote.",
+                lastToast = "Attached ${trailer.code} to ${unit.callsign}$feeNote.",
             )
             saveStore.save(updated)
             updated
@@ -1435,14 +1496,14 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { s ->
             val trailer = s.trailers.firstOrNull { it.id == trailerId } ?: return@update s
             if (trailer.hitchedToUnitId != null) {
-                return@update s.copy(lastToast = "Detach ${trailer.code} from its truck before selling.")
+                return@update s.copy(lastToast = "Detach ${trailer.code} from its truck before selling it.")
             }
             val salePrice = trailer.resaleValue.roundToInt().toDouble()
             val updated = s.copy(
                 cash = s.cash + salePrice,
                 trailers = s.trailers.filterNot { it.id == trailerId },
                 sfxEvent = GameSfx.CASH_EARNED to System.nanoTime(),
-                lastToast = "Sold ${trailer.code} (${trailer.equipmentType.shortLabel}) for $${formatCompact(salePrice)}.",
+                lastToast = "Sold ${trailer.code} for $${formatCompact(salePrice)}.",
             )
             saveStore.save(updated)
             updated
@@ -1470,7 +1531,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     ))
 
             if (!onlyVisualLiveryChange && (unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED)) {
-                return@update s.copy(lastToast = "Wait until ${unit.callsign} finishes its active haul before mechanical refit.")
+                return@update s.copy(lastToast = "Wait until ${unit.callsign} arrives before upgrading parts.")
             }
 
             val totalCost = VehiclePhysics.workshopSwapCost(
@@ -1479,7 +1540,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             )
             if (s.cash < totalCost) {
                 return@update s.copy(
-                    lastToast = "Need $${formatCompact(totalCost)} for ${unit.callsign} workshop refit.",
+                    lastToast = "You need $${formatCompact(totalCost)} to upgrade ${unit.callsign}.",
                 )
             }
 
@@ -1556,9 +1617,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             } else s.contracts
 
             val toastMsg = if (totalCost <= 0.0) {
-                "${unit.callsign} livery scheme updated."
+                "Updated ${unit.callsign}'s paint color."
             } else {
-                "${unit.callsign} upgraded (${safeEq.shortLabel} • ${config.engine.shortLabel} • ${config.chassis.shortLabel}) -$${formatCompact(totalCost)}"
+                "Upgraded ${unit.callsign} (-$${formatCompact(totalCost)})."
             }
             val next = s.copy(
                 cash = s.cash - totalCost,
@@ -1592,7 +1653,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 fleet = s.fleet.map {
                     if (it.id == unitId) it.copy(liveryIndex = liveryIndex.coerceIn(0, 7)) else it
                 },
-                lastToast = "Livery paint scheme updated.",
+                lastToast = "Cab paint updated!",
             )
             saveStore.save(next)
             next
@@ -1638,7 +1699,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     ) {
         _uiState.update { s ->
             if (s.reputationLevel < template.minReputation) {
-                return@update s.copy(lastToast = "Requires Reputation Lv ${template.minReputation}.")
+                return@update s.copy(lastToast = "Reach Company Level ${template.minReputation} to unlock this vehicle.")
             }
             val safeHubCode = deliveryHubCode.takeIf { it in s.unlockedHubCodes }
                 ?: s.hqHubCode.takeIf { it in s.unlockedHubCodes }
@@ -1659,15 +1720,15 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             if (s.cash < downPayment) {
                 return@update s.copy(
                     lastToast = if (financeHalf) {
-                        "Need $${formatCompact(downPayment)} down payment."
+                        "You need $${formatCompact(downPayment)} for the down payment."
                     } else {
-                        "Need $${formatCompact(totalPrice)} to purchase."
+                        "You need $${formatCompact(totalPrice)} to buy this vehicle."
                     },
                 )
             }
             if (financeHalf && s.loanDebt + financedAmount > s.creditLimit) {
                 return@update s.copy(
-                    lastToast = "Credit limit too low for $${formatCompact(financedAmount)} financing.",
+                    lastToast = "Not enough credit available to finance this purchase.",
                 )
             }
             val callPrefix = when (template.mode) {
@@ -1768,7 +1829,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     ),
                 ) + s.events).take(20),
                 sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
-                lastToast = "Delivered ${newUnit.callsign} ($rigTag) to $hubLabel!",
+                lastToast = "${newUnit.callsign} has been delivered to $hubLabel!",
             )
             saveStore.save(updated)
             updated
@@ -1779,7 +1840,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { s ->
             if (hub.code in s.unlockedHubCodes) return@update s
             if (s.cash < hub.unlockCost) {
-                return@update s.copy(lastToast = "Need $${formatCompact(hub.unlockCost)} to open ${hub.name}.")
+                return@update s.copy(lastToast = "You need $${formatCompact(hub.unlockCost)} to open ${hub.name}.")
             }
             val newHubs = s.unlockedHubCodes + hub.code
             val ownedModes = s.fleet.map { it.mode }.toSet()
@@ -1806,7 +1867,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     ),
                 ) + s.events).take(20),
                 sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
-                lastToast = "${hub.name} terminal is now live!",
+                lastToast = "Opened the ${hub.name} hub!",
             )
             saveStore.save(updated)
             updated
@@ -1816,17 +1877,17 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     fun upgradeHub(hub: Hub) {
         _uiState.update { s ->
             if (hub.code !in s.unlockedHubCodes) {
-                return@update s.copy(lastToast = "Unlock ${hub.name} before upgrading.")
+                return@update s.copy(lastToast = "Open ${hub.name} first before upgrading it.")
             }
             val currentLv = s.hubLevelOf(hub.code)
             if (currentLv >= hub.maxLevel) {
-                return@update s.copy(lastToast = "${hub.name} is already at max Level ${hub.maxLevel}.")
+                return@update s.copy(lastToast = "${hub.name} is already at max level.")
             }
             val cost = WorldCatalog.upgradeCostForHub(hub, currentLv)
             if (s.cash < cost) {
                 return@update s.copy(
                     sfxEvent = GameSfx.REACTION_ALERT to System.nanoTime(),
-                    lastToast = "Need $${formatCompact(cost)} to upgrade ${hub.name} to Lv ${currentLv + 1}.",
+                    lastToast = "You need $${formatCompact(cost)} to upgrade ${hub.name}.",
                 )
             }
             val newLv = currentLv + 1
@@ -1846,7 +1907,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     ),
                 ) + s.events).take(20),
                 sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
-                lastToast = "${hub.name} upgraded to Level $newLv!",
+                lastToast = "Upgraded ${hub.name} to Level $newLv!",
             )
             saveStore.save(updated)
             updated
@@ -1856,12 +1917,12 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     fun takeLoan(amount: Double) {
         _uiState.update { s ->
             if (s.loanDebt + amount > s.creditLimit) {
-                return@update s.copy(lastToast = "Credit limit reached ($${formatCompact(s.creditLimit)}).")
+                return@update s.copy(lastToast = "You've reached your $${formatCompact(s.creditLimit)} credit limit.")
             }
             val updated = s.copy(
                 cash = s.cash + amount,
                 loanDebt = s.loanDebt + amount,
-                lastToast = "Borrowed $${formatCompact(amount)} at 1.5%/day.",
+                lastToast = "Borrowed $${formatCompact(amount)} (1.5% daily interest).",
             )
             saveStore.save(updated)
             updated
@@ -1875,7 +1936,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val updated = s.copy(
                 cash = s.cash - payment,
                 loanDebt = (s.loanDebt - payment).coerceAtLeast(0.0),
-                lastToast = "Repaid $${formatCompact(payment)} of debt.",
+                lastToast = "Paid $${formatCompact(payment)} toward your loan.",
             )
             saveStore.save(updated)
             updated
@@ -1901,6 +1962,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         const val WIZARD_STARTUP_GOLD = 75
         const val FOUNDER_BONUS_CASH = 25_000.0
         const val FOUNDER_BONUS_GOLD = 15
+        const val COMPANY_RENAME_GOLD_COST = 15
         const val DISPATCH_REFRESH_FEE = 500.0
 
         fun starterWizardPrice(template: FleetTemplate): Double = when (template.mode) {

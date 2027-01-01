@@ -200,9 +200,9 @@ fun MeridianApp(
 
     if (uiState.showSetupWizard) {
         SetupWizardScreen(
-            onComplete = { name, region, hq, dest, mode, template ->
+            onComplete = { name, logoIdx, region, hq, dest, mode, template ->
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                viewModel.completeSetupWizard(name, region, hq, dest, mode, template)
+                viewModel.completeSetupWizard(name, logoIdx, region, hq, dest, mode, template)
             },
             onCancel = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -477,6 +477,14 @@ fun MeridianApp(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 MeridianAudioManager.playSfx(GameSfx.TAP_CLICK)
                 viewModel.setActiveDivision(mode)
+            },
+            onSelectCompanyLogo = { logoIdx ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.selectCompanyLogo(logoIdx)
+            },
+            onRenameCompany = { newName ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                viewModel.renameCompany(newName)
             },
             onToggleSound = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
