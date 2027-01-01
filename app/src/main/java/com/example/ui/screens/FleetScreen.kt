@@ -89,6 +89,7 @@ import com.example.game.CabinOption
 import com.example.game.ChassisConfig
 import com.example.game.EngineOption
 import com.example.game.EquipmentType
+import com.example.game.OperationalState
 import com.example.game.FleetUnit
 import com.example.game.MeridianUiState
 import com.example.game.RealTrailerCatalog
@@ -151,6 +152,9 @@ private enum class GarageView {
     DETAILS,
     MAINTENANCE_BOOK,
     LIVERY_STUDIO,
+    TERMINALS_HUBS,
+    HQ_FINANCE,
+    REGULATION_DEPOT,
 }
 
 private enum class WorkshopTab(val label: String) {
@@ -194,6 +198,15 @@ fun FleetScreen(
     onAttachTrailer: (String, String) -> Unit = { _, _ -> },
     onDetachTrailer: (String) -> Unit = {},
     onSellTrailer: (String) -> Unit = {},
+    onUpgradeHub: (com.example.game.Hub) -> Unit = {},
+    onBuyHubFuel: (com.example.game.Hub, Double) -> Unit = { _, _ -> },
+    onBuildChargingStation: (com.example.game.Hub) -> Unit = {},
+    onTakeLoan: (Double) -> Unit = {},
+    onRepayLoan: (Double) -> Unit = {},
+    onRegisterVehicle: (String, String?) -> Unit = { _, _ -> },
+    onBuyPermit: (String, String, Double) -> Unit = { _, _, _ -> },
+    onEnableBorderPreClearance: () -> Unit = {},
+    onOpenBuyHubs: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val activeDiv = uiState.activeDivision
@@ -232,6 +245,9 @@ fun FleetScreen(
                     initialWorkshopTab = WorkshopTab.SETUP
                     view = GarageView.LIVERY_STUDIO
                 },
+                onOpenTerminals = { view = GarageView.TERMINALS_HUBS },
+                onOpenFinance = { view = GarageView.HQ_FINANCE },
+                onOpenRegulation = { view = GarageView.REGULATION_DEPOT },
             )
 
             GarageView.LIST -> GarageFleetTable(
@@ -311,6 +327,34 @@ fun FleetScreen(
                 onDetachTrailer = onDetachTrailer,
                 onSellTrailer = onSellTrailer,
                 onOpenShop = onOpenShop,
+            )
+
+            GarageView.TERMINALS_HUBS -> OwnedTerminalsHubsScreen(
+                uiState = uiState,
+                onUpgradeHub = onUpgradeHub,
+                onBuyHubFuel = onBuyHubFuel,
+                onBuildChargingStation = onBuildChargingStation,
+                onOpenUnitDetails = { unitId ->
+                    selectedUnitId = unitId
+                    view = GarageView.DETAILS
+                },
+                onOpenBuyHubs = onOpenBuyHubs,
+                onBack = { view = GarageView.HUB },
+            )
+
+            GarageView.HQ_FINANCE -> HqFinanceHubScreen(
+                uiState = uiState,
+                onTakeLoan = onTakeLoan,
+                onRepayLoan = onRepayLoan,
+                onBack = { view = GarageView.HUB },
+            )
+
+            GarageView.REGULATION_DEPOT -> RegulationDepotScreen(
+                uiState = uiState,
+                onRegisterVehicle = onRegisterVehicle,
+                onBuyPermit = onBuyPermit,
+                onEnableBorderPreClearance = onEnableBorderPreClearance,
+                onBack = { view = GarageView.HUB },
             )
         }
     }
@@ -457,6 +501,9 @@ private fun GarageHubLanding(
     onOpenShop: () -> Unit,
     onOpenMaintenance: () -> Unit,
     onOpenLivery: () -> Unit,
+    onOpenTerminals: () -> Unit,
+    onOpenFinance: () -> Unit,
+    onOpenRegulation: () -> Unit,
 ) {
     val activeDiv = uiState.activeDivision
     val avgWear = if (divisionFleet.isEmpty()) 0.0 else divisionFleet.map { it.wearPct }.average()
@@ -592,6 +639,44 @@ private fun GarageHubLanding(
                     modifier = Modifier.weight(1f),
                 )
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GarageModuleTile(
+                    title = "Terminal & Hubs",
+                    subtitle = "${uiState.unlockedHubCodes.size} owned",
+                    imageRes = R.drawable.world_gov_center,
+                    accent = MaritimeCyan,
+                    badge = "${uiState.unlockedHubCodes.size}",
+                    testTagName = "hq_tile_terminals",
+                    onClick = onOpenTerminals,
+                    modifier = Modifier.weight(1f),
+                )
+                GarageModuleTile(
+                    title = "Finance",
+                    subtitle = "Sheet, cash, banks",
+                    imageRes = R.drawable.img_trailers_logistics_bay_1798679022697,
+                    accent = SignalEmerald,
+                    badge = null,
+                    testTagName = "hq_tile_finance",
+                    onClick = onOpenFinance,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            GarageModuleTile(
+                title = "Regulation Depot",
+                subtitle = "Plates, compliance & inspections",
+                imageRes = R.drawable.world_gov_center,
+                accent = Color(0xFFE879F9),
+                badge = "${uiState.fleet.count { it.conditionPct < 50.0 || it.status == UnitStatus.BROKEN_DOWN }}".takeIf { it != "0" },
+                badgeColor = CriticalCoral,
+                testTagName = "hq_tile_regulation",
+                onClick = onOpenRegulation,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         Spacer(Modifier.height(18.dp))
@@ -1091,10 +1176,52 @@ private fun GarageUnitDetails(
         Box(Modifier.fillMaxWidth().height(2.dp).background(liveryColor))
 
         // Vehicle Showcase Stage (Photorealistic Modular Rig Bay <-> 3D Studio Render)
+        // Identity bar sits cleanly ABOVE the image so it never obstructs the vehicle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF060B14))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ManufacturerLogoBadge(
+                    manufacturerId = tpl?.manufacturerId,
+                    size = 24.dp,
+                    ringColor = liveryColor,
+                )
+                Text(
+                    text = "${unit.modelName} / ${unit.callsign}",
+                    fontFamily = SpaceGroteskFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    color = InkWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = unit.effectiveOperationalState.label,
+                style = MonoSmall.copy(
+                    color = when (unit.effectiveOperationalState) {
+                        OperationalState.BREAKDOWN, OperationalState.OVERSPEEDING -> CriticalCoral
+                        OperationalState.DELAYED, OperationalState.CRAWLING, OperationalState.LOADING, OperationalState.OFFLOADING -> HighwayAmber
+                        else -> SignalEmerald
+                    },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp,
+                ),
+            )
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(272.dp)
+                .height(250.dp)
                 .background(Color(0xFF040912)),
         ) {
             if (unit.mode == TransportMode.ROAD && showDetailXray) {
@@ -1104,9 +1231,8 @@ private fun GarageUnitDetails(
                     manufacturerId = tpl?.manufacturerId ?: "volvo",
                     platePreview = unit.displayPlate,
                     isGovRegistered = unit.isGovRegistered,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 34.dp, bottom = 46.dp),
+                    showTopTelemetry = false,
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else {
                 MeridianAsyncImage(
@@ -1120,49 +1246,11 @@ private fun GarageUnitDetails(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color(0x99050B16),
-                                0.55f to Color(0x28050B16),
+                                0.0f to Color.Transparent,
+                                0.84f to Color.Transparent,
                                 1.0f to ObsidianCanvas,
                             ),
                         ),
-                )
-            }
-
-            // Identity bar
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ManufacturerLogoBadge(
-                        manufacturerId = tpl?.manufacturerId,
-                        size = 24.dp,
-                        ringColor = liveryColor,
-                    )
-                    Text(
-                        text = "${unit.modelName} / ${unit.callsign}",
-                        fontFamily = SpaceGroteskFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp,
-                        color = InkWhite,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = unit.status.label,
-                    style = MonoSmall.copy(
-                        color = if (unit.status == UnitStatus.BROKEN_DOWN) CriticalCoral else SignalEmerald,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.5.sp,
-                    ),
                 )
             }
 
@@ -2034,6 +2122,59 @@ private fun GarageLiveryStudio(
             }
         }
 
+        // Top compact control strip sits cleanly ABOVE the image so it never covers the 3D render
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF060B14))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (unit.mode == TransportMode.ROAD) {
+                    "${draftConfig.engine.hp} HP · ${draftConfig.chassis.shortLabel} · ${if (unit.isBobtail && draftConfig.equipmentType == unit.resolvedEquipment) "Bobtail" else draftConfig.equipmentType.shortLabel}"
+                } else {
+                    "${unit.modelName} · ${draftConfig.equipmentType.shortLabel}"
+                },
+                style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            if (unit.mode == TransportMode.ROAD && !showXrayStage) {
+                Surface(
+                    onClick = { if (!isMoving) showPlateDialog = true },
+                    shape = RoundedCornerShape(5.dp),
+                    color = Color(0xFFF3F6FA),
+                    border = BorderStroke(1.5.dp, Color(0xFF0F172A)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("workshop_plate_badge"),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .width(16.dp)
+                                .height(22.dp)
+                                .background(if (unit.isGovRegistered) Color(0xFF1D4ED8) else Color(0xFFD97706)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(if (unit.isGovRegistered) "EU" else "TR", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Text(
+                            text = normalizedDraftPlate,
+                            color = Color(0xFF0F172A),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         // === 2. UNOBSTRUCTED SHOWCASE STAGE ===
         Box(
             modifier = Modifier
@@ -2052,9 +2193,8 @@ private fun GarageLiveryStudio(
                         isGovRegistered = unit.isGovRegistered,
                         initialDetached = unit.isBobtail,
                         onPlateClick = if (!isMoving) ({ showPlateDialog = true }) else null,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = 6.dp, bottom = 26.dp),
+                        showTopTelemetry = false,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             } else {
@@ -2069,68 +2209,12 @@ private fun GarageLiveryStudio(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color(0x33040914),
-                                0.72f to Color(0x44040914),
+                                0.0f to Color.Transparent,
+                                0.86f to Color.Transparent,
                                 1.0f to ShowroomAbyss,
                             ),
                         ),
                 )
-            }
-
-            // Quiet bottom-edge identity pill + clickable plate badge (only when X-Ray off)
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (unit.mode == TransportMode.ROAD) {
-                        "${draftConfig.engine.hp} HP · ${draftConfig.chassis.shortLabel} · ${if (unit.isBobtail && draftConfig.equipmentType == unit.resolvedEquipment) "Bobtail" else draftConfig.equipmentType.shortLabel}"
-                    } else {
-                        "${unit.modelName} · ${draftConfig.equipmentType.shortLabel}"
-                    },
-                    style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xBB070E1A))
-                        .border(1.dp, ShowroomHairline, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-
-                if (unit.mode == TransportMode.ROAD && !showXrayStage) {
-                    Surface(
-                        onClick = { if (!isMoving) showPlateDialog = true },
-                        shape = RoundedCornerShape(5.dp),
-                        color = Color(0xFFF3F6FA),
-                        border = BorderStroke(1.5.dp, Color(0xFF0F172A)),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("workshop_plate_badge"),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .width(16.dp)
-                                    .height(22.dp)
-                                    .background(if (unit.isGovRegistered) Color(0xFF1D4ED8) else Color(0xFFD97706)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(if (unit.isGovRegistered) "EU" else "TR", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold)
-                            }
-                            Text(
-                                text = normalizedDraftPlate,
-                                color = Color(0xFF0F172A),
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
-                }
             }
         }
 

@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -93,8 +94,18 @@ fun MeridianFlatMap(
     val textMeasurer = rememberTextMeasurer()
 
     var earthBmp by remember { mutableStateOf<ImageBitmap?>(null) }
+    var borderArcs by remember { mutableStateOf<List<FloatArray>>(CountryBorderRepository.getBorderArcsSync()) }
     LaunchedEffect(Unit) {
-        earthBmp = EarthTextureCache.getImageBitmap(context)
+        val base = EarthTextureCache.getBitmap(context)
+        val borders = CountryBorderRepository.getBorderArcs(context)
+        borderArcs = borders
+        earthBmp = if (base != null && borders.isNotEmpty()) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                CountryBorderRepository.bakeBordersOntoBitmap(base, borders).asImageBitmap()
+            }
+        } else {
+            EarthTextureCache.getImageBitmap(context)
+        }
     }
 
     var inertiaJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -199,6 +210,11 @@ fun MeridianFlatMap(
                             moved = true
                             val w = size.width.toDouble().coerceAtLeast(1.0)
                             val nextZoom = (controller.flatZoom * zoomChange).coerceIn(FLAT_MIN_ZOOM, FLAT_MAX_ZOOM)
+                            if (zoomChange < 0.94f && controller.flatZoom <= FLAT_MIN_ZOOM + 0.04) {
+                                controller.projection = MapProjection.GLOBE_3D
+                                event.changes.forEach { it.consume() }
+                                break
+                            }
                             val nextWorldW = w * nextZoom
                             val nextWorldH = nextWorldW * 0.5
 
@@ -407,6 +423,42 @@ fun MeridianFlatMap(
                 }
             }
 
+            // Real-world international country boundary lines (Trucks Manager 2026/2027 crisp vector style)
+            if (borderArcs.isNotEmpty()) {
+                val borderColor = when (controller.flatStyle) {
+                    FlatMapStyle.DARK_OPS -> Color(0xFF94C5F8).copy(alpha = 0.56f)
+                    FlatMapStyle.SATELLITE -> Color.White.copy(alpha = 0.52f)
+                    FlatMapStyle.BLUEPRINT -> Color(0xFF38BDF8).copy(alpha = 0.65f)
+                }
+                val borderStroke = Stroke(
+                    width = (1.15f + (zoom * 0.08f)).coerceIn(1.1f, 2.2f),
+                    cap = StrokeCap.Round,
+                )
+                for (arc in borderArcs) {
+                    val path = Path()
+                    var pen = false
+                    var prevX = 0f
+                    var i = 0
+                    while (i + 1 < arc.size) {
+                        val lon = arc[i].toDouble()
+                        val lat = arc[i + 1].toDouble()
+                        val pt = toScreen(lat, lon)
+                        if (pen && abs(pt.x - prevX) > worldW * 0.45f) {
+                            pen = false
+                        }
+                        prevX = pt.x
+                        if (!pen) {
+                            path.moveTo(pt.x, pt.y)
+                            pen = true
+                        } else {
+                            path.lineTo(pt.x, pt.y)
+                        }
+                        i += 2
+                    }
+                    drawPath(path = path, color = borderColor, style = borderStroke)
+                }
+            }
+
             // Trigger live recomposition whenever a real OSRM highway finishes caching
             if (routeVersion < 0) return@Canvas
 
@@ -536,8 +588,8 @@ fun MeridianFlatMap(
             val nameStyle = TextStyle(
                 fontFamily = JetBrainsMonoFont,
                 fontWeight = FontWeight.Medium,
-                fontSize = 8.8.sp,
-                color = Color(0xCCDAE6F5),
+                fontSize = if (zoom >= 6.0f) 7.6.sp else 6.8.sp,
+                color = InkWhite,
             )
 
             data class VisibleFlatHub(
@@ -606,25 +658,22 @@ fun MeridianFlatMap(
                 }
                 if (!allowedByZoom) continue
 
-                val res = textMeasurer.measure(vh.code, codeStyle)
-                val showFullName = zoom >= 10.5f
-                val nameRes = if (showFullName) textMeasurer.measure(vh.name, nameStyle) else null
-
-                val boxW = maxOf(res.size.width, nameRes?.size?.width ?: 0).toFloat()
-                val boxH = res.size.height.toFloat() + (nameRes?.size?.height?.toFloat()?.plus(1f) ?: 0f)
-                val tx = vh.pt.x + 9f
-                val ty = vh.pt.y - res.size.height * 0.5f
+                val nameRes = textMeasurer.measure(vh.name, nameStyle)
+                val boxW = nameRes.size.width.toFloat()
+                val boxH = nameRes.size.height.toFloat()
+                val tx = vh.pt.x + 6f
+                val ty = vh.pt.y - boxH * 0.5f
 
                 if (!labelPlacer.tryPlace(tx, ty, boxW, boxH)) continue
 
                 drawRoundRect(
-                    color = Color(0xFF050C18).copy(alpha = 0.66f),
-                    topLeft = Offset(tx - 4.5f, ty - 2f),
-                    size = Size(boxW + 9f, boxH + 4f),
-                    cornerRadius = CornerRadius(5f, 5f),
+                    color = Color(0xFF050C18).copy(alpha = 0.58f),
+                    topLeft = Offset(tx - 3f, ty - 1f),
+                    size = Size(boxW + 6f, boxH + 2f),
+                    cornerRadius = CornerRadius(3f, 3f),
                 )
                 drawText(
-                    textLayoutResult = res,
+                    textLayoutResult = nameRes,
                     color = when {
                         vh.isHq -> HighwayAmber
                         vh.isOwned -> InkWhite
@@ -632,12 +681,6 @@ fun MeridianFlatMap(
                     },
                     topLeft = Offset(tx, ty),
                 )
-                if (nameRes != null) {
-                    drawText(
-                        textLayoutResult = nameRes,
-                        topLeft = Offset(tx, ty + res.size.height + 1f),
-                    )
-                }
             }
 
             // 5. Directional Moving Vehicle Silhouettes + Callsign Badge when zoomed in
@@ -665,15 +708,29 @@ fun MeridianFlatMap(
                     val sNxt = toScreen(gpNxt.lat, gpNxt.lon)
                     val bearing = screenBearingDeg(sNow, sNxt)
 
+                    val truckPaintColor = if (u.mode == TransportMode.ROAD) {
+                        com.example.ui.components.VEHICLE_LIVERY_DETAILS.getOrElse(u.liveryIndex) {
+                            com.example.ui.components.VEHICLE_LIVERY_DETAILS.first()
+                        }.paintColor
+                    } else {
+                        markerColor
+                    }
+                    val truckScale = when {
+                        u.mode == TransportMode.ROAD && zoom >= 14.0f -> 1.90f
+                        u.mode == TransportMode.ROAD && zoom >= 10.0f -> 1.60f
+                        u.mode == TransportMode.ROAD && zoom >= 7.0f -> 1.35f
+                        zoom >= 5f -> 1.15f
+                        else -> 1.0f
+                    }
                     drawVehicleMarker(
                         center = sNow,
                         bearingDeg = bearing,
                         mode = u.mode,
-                        accent = markerColor,
+                        accent = truckPaintColor,
                         isSelected = isSelected,
-                        scale = if (zoom >= 5f) 1.15f else 1.0f,
+                        scale = truckScale,
                     )
-                    if (isSelected || zoom >= 4.0f) {
+                    if (u.mode != TransportMode.ROAD && (isSelected || zoom >= 4.0f)) {
                         val cRes = textMeasurer.measure(u.callsign, callsignStyle)
                         drawText(
                             textLayoutResult = cRes,

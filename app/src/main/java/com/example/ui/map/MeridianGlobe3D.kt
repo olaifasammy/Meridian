@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -105,9 +106,17 @@ fun MeridianGlobe3D(
     var earthBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var glFailed by remember { mutableStateOf(false) }
 
-    // Load real bundled NASA Blue Marble texture once off the main thread
+    // Load real bundled NASA Blue Marble texture and bake country borders directly onto the surface
     LaunchedEffect(Unit) {
-        earthBitmap = EarthTextureCache.getBitmap(context)
+        val base = EarthTextureCache.getBitmap(context)
+        val borders = CountryBorderRepository.getBorderArcs(context)
+        earthBitmap = if (base != null && borders.isNotEmpty()) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                CountryBorderRepository.bakeBordersOntoBitmap(base, borders)
+            }
+        } else {
+            base
+        }
     }
 
     // Real-world UTC solar sub-point refreshed every minute
@@ -220,6 +229,14 @@ fun MeridianGlobe3D(
                             val dLat = pan.y * sensitivity
                             controller.centerLon = wrapLon(controller.centerLon + dLon)
                             controller.centerLat = (controller.centerLat + dLat).coerceIn(-76.0, 76.0)
+
+                            // Automatically flatten into the portrait 2D flat world map when zooming in closely
+                            if (zoomChange > 1.015f && nextZoom >= GLOBE_TO_FLAT_ZOOM) {
+                                controller.flatZoom = (nextZoom * 1.6).coerceIn(2.6, FLAT_MAX_ZOOM)
+                                controller.projection = MapProjection.FLAT_2D
+                                event.changes.forEach { it.consume() }
+                                break
+                            }
 
                             val now = System.currentTimeMillis()
                             val dt = ((now - lastTimeMs).coerceAtLeast(8L)) / 1000.0
@@ -517,16 +534,39 @@ fun MeridianGlobe3D(
                     pathDone.lineTo(curPt.x, curPt.y)
                 }
 
-                drawPath(
-                    path = pathFull,
-                    color = arcAccent.copy(alpha = if (isSelected) 0.55f else 0.34f),
-                    style = Stroke(width = if (isSelected) 3.0f else 1.9f, cap = StrokeCap.Round),
-                )
-                drawPath(
-                    path = pathDone,
-                    color = arcAccent.copy(alpha = if (isSelected) 1.0f else 0.88f),
-                    style = Stroke(width = if (isSelected) 4.0f else 2.6f, cap = StrokeCap.Round),
-                )
+                if (u.mode == TransportMode.ROAD) {
+                    // Real highway corridor: dark asphalt casing + lane shoulder + dashed center divider + active lane
+                    drawPath(
+                        path = pathFull,
+                        color = Color(0xFF0A1424).copy(alpha = if (isSelected) 0.90f else 0.72f),
+                        style = Stroke(width = if (isSelected) 7.5f else 5.2f, cap = StrokeCap.Round),
+                    )
+                    drawPath(
+                        path = pathFull,
+                        color = Color(0xFF94C5F8).copy(alpha = if (isSelected) 0.48f else 0.28f),
+                        style = Stroke(
+                            width = if (isSelected) 1.2f else 0.9f,
+                            cap = StrokeCap.Round,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                        ),
+                    )
+                    drawPath(
+                        path = pathDone,
+                        color = arcAccent.copy(alpha = if (isSelected) 0.98f else 0.88f),
+                        style = Stroke(width = if (isSelected) 3.4f else 2.2f, cap = StrokeCap.Round),
+                    )
+                } else {
+                    drawPath(
+                        path = pathFull,
+                        color = arcAccent.copy(alpha = if (isSelected) 0.55f else 0.34f),
+                        style = Stroke(width = if (isSelected) 3.0f else 1.9f, cap = StrokeCap.Round),
+                    )
+                    drawPath(
+                        path = pathDone,
+                        color = arcAccent.copy(alpha = if (isSelected) 1.0f else 0.88f),
+                        style = Stroke(width = if (isSelected) 4.0f else 2.6f, cap = StrokeCap.Round),
+                    )
+                }
             }
 
             // Hubs: draw pins first, then collision-culled priority labels so city codes NEVER overlap!
@@ -544,8 +584,8 @@ fun MeridianGlobe3D(
 
             val labelStyle = TextStyle(
                 fontFamily = JetBrainsMonoFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = if (gZoom >= 2.8f) 10.sp else 8.8.sp,
+                fontWeight = FontWeight.Medium,
+                fontSize = if (gZoom >= 2.8f) 7.4.sp else 6.6.sp,
                 color = InkWhite,
             )
 
@@ -619,16 +659,16 @@ fun MeridianGlobe3D(
                 }
                 if (!allowedByZoom) continue
 
-                val res = textMeasurer.measure(vh.code, labelStyle)
-                val tx = vh.x + 8f
+                val res = textMeasurer.measure(vh.name, labelStyle)
+                val tx = vh.x + 6f
                 val ty = vh.y - res.size.height * 0.5f
                 if (!labelPlacer.tryPlace(tx, ty, res.size.width.toFloat(), res.size.height.toFloat())) continue
 
                 drawRoundRect(
-                    color = Color(0xFF050C18).copy(alpha = 0.62f * vh.alpha),
-                    topLeft = Offset(tx - 4f, ty - 1.5f),
-                    size = Size(res.size.width + 8f, res.size.height + 3f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f),
+                    color = Color(0xFF050C18).copy(alpha = 0.58f * vh.alpha),
+                    topLeft = Offset(tx - 3f, ty - 1f),
+                    size = Size(res.size.width + 6f, res.size.height + 2f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f),
                 )
                 drawText(
                     textLayoutResult = res,
@@ -668,12 +708,28 @@ fun MeridianGlobe3D(
                     if (ptNow.cosC <= 0.02f) continue
                     val ptNxt = projectOrtho(gpNxt.lat, gpNxt.lon, camLat, camLon, cx, cy, radius, 1.0 + sin(pNext * PI) * peakAlt)
                     val bearing = screenBearingDeg(Offset(ptNow.x, ptNow.y), Offset(ptNxt.x, ptNxt.y))
+                    val truckPaintColor = if (u.mode == TransportMode.ROAD) {
+                        com.example.ui.components.VEHICLE_LIVERY_DETAILS.getOrElse(u.liveryIndex) {
+                            com.example.ui.components.VEHICLE_LIVERY_DETAILS.first()
+                        }.paintColor
+                    } else {
+                        markerColor
+                    }
+                    val truckScale = if (u.mode == TransportMode.ROAD) {
+                        when {
+                            gZoom >= 7.5f -> 1.65f
+                            gZoom >= 5.0f -> 1.38f
+                            gZoom >= 3.2f -> 1.18f
+                            else -> 1.0f
+                        }
+                    } else 1.0f
                     drawVehicleMarker(
                         center = Offset(ptNow.x, ptNow.y),
                         bearingDeg = bearing,
                         mode = u.mode,
-                        accent = markerColor,
+                        accent = truckPaintColor,
                         isSelected = isSelected,
+                        scale = truckScale,
                     )
                 } else {
                     val hub = WorldCatalog.hubsByCode[u.currentHubCode] ?: continue
@@ -967,7 +1023,7 @@ private class GlobeTextureRenderer(
             }
         """
 
-        // Pure mathematical ray-sphere shader with exact orthographic projection matching Kotlin math
+        // Pure mathematical ray-sphere shader upgraded with truckgame's rich day/night Fresnel & corona palette
         private const val FRAGMENT_SHADER = """
             precision highp float;
             uniform vec2 uResolution;
@@ -986,15 +1042,23 @@ private class GlobeTextureRenderer(
                 float r2 = dot(p, p);
                 float r = sqrt(r2);
 
-                // Cosmic space background radial vignette
+                // Truckgame deep royal-indigo cosmic backdrop with subtle horizon glow
                 float bgDist = length((gl_FragCoord.xy - center) / max(uResolution.x, uResolution.y));
-                vec3 spaceCol = mix(vec3(0.032, 0.088, 0.195), vec3(0.010, 0.025, 0.062), smoothstep(0.0, 0.72, bgDist));
+                vec3 spaceCol = mix(vec3(0.030, 0.068, 0.175), vec3(0.008, 0.014, 0.042), smoothstep(0.0, 0.78, bgDist));
 
-                // Soft outer Rayleigh cyan atmospheric halo
+                // Procedural twinkle starfield (matching truckgame's deep space feel)
+                vec2 starCell = floor(gl_FragCoord.xy / 3.0);
+                float starHash = fract(sin(dot(starCell, vec2(127.1, 311.7))) * 43758.5453);
+                float starMask = smoothstep(0.9965, 0.9998, starHash);
+                spaceCol += vec3(0.72, 0.85, 1.0) * starMask * 0.85;
+
+                // Dual-layer Rayleigh sky-blue atmospheric corona & outer halo (truckgame style)
                 if (r > 1.0) {
-                    float halo = exp(-(r - 1.0) * 14.0);
-                    float outer = exp(-(r - 1.0) * 4.2) * 0.25;
-                    vec3 atmo = vec3(0.16, 0.72, 0.98) * (halo * 0.58 + outer);
+                    float halo = exp(-(r - 1.0) * 12.5);
+                    float outer = exp(-(r - 1.0) * 3.6) * 0.34;
+                    float warmRim = exp(-(r - 1.0) * 20.0) * 0.25;
+                    vec3 atmo = mix(vec3(0.09, 0.38, 0.86), vec3(0.24, 0.78, 1.0), halo) * (halo * 0.74 + outer);
+                    atmo += vec3(0.45, 0.86, 1.0) * warmRim;
                     gl_FragColor = vec4(spaceCol + atmo, 1.0);
                     return;
                 }
@@ -1020,44 +1084,45 @@ private class GlobeTextureRenderer(
                     albedo = vec3(0.06, 0.22, 0.42);
                 }
 
-                // World surface normal for solar illumination
+                // World surface normal & view vector
                 float cosLat = cos(lat);
                 vec3 normal = normalize(vec3(cosLat * sin(lon), sin(lat), cosLat * cos(lon)));
-                float ndotl = dot(normal, normalize(uSunDir));
+                vec3 sunDir = normalize(uSunDir);
+                vec3 viewWorld = normalize(vec3(cosCLat * sin(cLon), sinCLat, cosCLat * cos(cLon)));
+                float ndotl = dot(normal, sunDir);
+                float ndotv = max(0.0, pz);
 
-                // Day / Twilight / Night illumination (keep night side crisp & readable for game dispatch!)
-                float dayMix = smoothstep(-0.18, 0.26, ndotl);
-                vec3 dayCol = albedo * (0.78 + 0.52 * max(ndotl, 0.0));
-                vec3 nightCol = albedo * vec3(0.24, 0.30, 0.44);
+                // Truckgame vivid sunlit hemisphere + deep cobalt-indigo night crescent
+                float dayFactor = smoothstep(-0.20, 0.26, ndotl);
+                float diffuse = max(0.0, ndotl);
+                vec3 boostedAlbedo = pow(albedo, vec3(0.95)) * 1.12;
+                vec3 dayCol = boostedAlbedo * (0.76 + 0.58 * diffuse);
+                // Deep royal-indigo night tint matching truckgame's globeMaterials.ts
+                vec3 nightCol = albedo * vec3(0.16, 0.22, 0.42) + vec3(0.008, 0.020, 0.055);
 
-                // Detect water vs land roughly for ocean specular sun glint & warm coastal city glow
-                float isWater = smoothstep(0.02, 0.14, albedo.b - max(albedo.r, albedo.g * 0.95));
+                // Detect water vs land for specular sun glint & twinkling night city lights
+                float isWater = smoothstep(0.02, 0.14, albedo.b - max(albedo.r, albedo.g * 0.94));
                 float land = 1.0 - isWater;
 
-                // Ocean specular glint on daytime hemisphere
-                vec3 viewWorld = normalize(vec3(cosCLat * sin(cLon), sinCLat, cosCLat * cos(cLon)));
-                vec3 halfVec = normalize(normalize(uSunDir) + viewWorld);
-                float spec = pow(max(dot(normal, halfVec), 0.0), 28.0) * isWater * dayMix * 0.28;
+                // Crisp ocean specular glint on sunlit side
+                vec3 halfVec = normalize(sunDir + viewWorld);
+                float spec = pow(max(dot(normal, halfVec), 0.0), 36.0) * isWater * dayFactor * 0.34;
 
-                // Subtle warm twilight terminator band
-                float twilight = exp(-pow(ndotl * 6.5, 2.0));
-                vec3 twilightTint = vec3(0.96, 0.56, 0.24) * twilight * 0.18;
+                // Truckgame golden-amber sunset/sunrise twilight terminator band
+                float twilight = smoothstep(-0.22, 0.0, ndotl) * smoothstep(0.24, 0.0, ndotl);
+                vec3 twilightTint = vec3(1.0, 0.56, 0.18) * twilight * 0.28;
 
-                // Warm ambient city glow across inhabited night-side latitudes
-                float latBand = exp(-pow((lat - 0.35) * 1.4, 2.0)) + exp(-pow((lat + 0.32) * 1.6, 2.0));
-                float cityNoise = fract(sin(dot(floor(vec2(lon, lat) * 90.0), vec2(12.9898, 78.233))) * 43758.5453);
-                float cityLight = smoothstep(0.84, 0.98, cityNoise) * land * (1.0 - dayMix) * clamp(latBand, 0.0, 1.0);
-                vec3 cityCol = vec3(1.0, 0.78, 0.42) * cityLight * 0.42;
+                // Clean smooth night crescent + twilight + ocean specular (NO noisy night pixels!)
+                vec3 earthCol = mix(nightCol, dayCol, dayFactor) + twilightTint + vec3(spec);
 
-                vec3 earthCol = mix(nightCol, dayCol, dayMix) + twilightTint + vec3(spec) + cityCol;
-
-                // Crisp blue Fresnel inner atmospheric limb scattering
-                float fresnel = pow(1.0 - pz, 3.0);
-                earthCol += vec3(0.20, 0.74, 1.0) * fresnel * 0.52;
+                // Truckgame subtle blue Fresnel inner atmospheric limb scattering
+                float fresnel = pow(1.0 - ndotv, 2.8);
+                vec3 limbCol = mix(vec3(0.08, 0.42, 0.88), vec3(0.28, 0.82, 1.0), dayFactor);
+                earthCol += limbCol * fresnel * mix(0.42, 0.72, dayFactor);
 
                 // Smooth 1px anti-aliased sphere limb blending into outer halo
                 float edgeAA = smoothstep(1.0, 0.988, r);
-                vec3 haloEdge = vec3(0.22, 0.78, 1.0) * 0.58;
+                vec3 haloEdge = vec3(0.24, 0.78, 1.0) * 0.74;
                 vec3 finalCol = mix(spaceCol + haloEdge, earthCol, edgeAA);
 
                 gl_FragColor = vec4(finalCol, 1.0);

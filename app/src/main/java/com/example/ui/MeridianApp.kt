@@ -183,12 +183,53 @@ fun MeridianApp(
         }
     }
 
+    var showContinueLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(showContinueLoading) {
+        if (showContinueLoading) {
+            kotlinx.coroutines.delay(1_850L)
+            viewModel.continueExistingCompany()
+            showContinueLoading = false
+        }
+    }
+
+    if (showContinueLoading) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianCanvas),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
+            ) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    color = SignalEmerald,
+                    strokeWidth = 3.dp,
+                )
+                androidx.compose.material3.Text(
+                    text = "LOADING DISPATCH NETWORK…",
+                    color = androidx.compose.ui.graphics.Color.White,
+                    fontFamily = com.example.ui.theme.JetBrainsMonoFont,
+                    fontSize = 12.sp,
+                )
+                androidx.compose.material3.Text(
+                    text = "Syncing fleet GPS, fuel markets & weather telemetry",
+                    color = InkMuted,
+                    fontFamily = com.example.ui.theme.JetBrainsMonoFont,
+                    fontSize = 9.5.sp,
+                )
+            }
+        }
+        return
+    }
+
     if (uiState.showWelcomeScreen) {
         SplashWelcomeScreen(
             uiState = uiState,
             onContinue = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                viewModel.continueExistingCompany()
+                showContinueLoading = true
             },
             onStartNewCompanyWizard = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -280,6 +321,10 @@ fun MeridianApp(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             viewModel.refreshDispatchBoard(uiState.activeDivision)
                         },
+                        onPlaceBid = { auctionId, amount ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.placeJobBid(auctionId, amount)
+                        },
                         onGoToMap = { viewModel.selectTab(GameTab.MAP) },
                     )
                     GameTab.FLEET -> FleetScreen(
@@ -330,6 +375,42 @@ fun MeridianApp(
                         onSellTrailer = { trailerId ->
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             viewModel.sellTrailer(trailerId)
+                        },
+                        onUpgradeHub = { hub ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.upgradeHub(hub)
+                        },
+                        onBuyHubFuel = { hub, liters ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.buyHubFuel(hub, liters)
+                        },
+                        onBuildChargingStation = { hub ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.buildHubChargingStation(hub)
+                        },
+                        onTakeLoan = { amt ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.takeLoan(amt)
+                        },
+                        onRepayLoan = { amt ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.repayLoan(amt)
+                        },
+                        onRegisterVehicle = { unitId, plate ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.registerVehicleGov(unitId, plate)
+                        },
+                        onBuyPermit = { id, title, fee ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.toggleOperatingPermit(id, title, fee)
+                        },
+                        onEnableBorderPreClearance = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.enableBorderPreClearance()
+                        },
+                        onOpenBuyHubs = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.selectTab(GameTab.HUBS)
                         },
                     )
                     GameTab.HUBS -> HubsScreen(
@@ -535,6 +616,14 @@ fun MeridianApp(
                 onRepair = { id ->
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     viewModel.repairUnit(id)
+                },
+                onRoadsideRefuel = { id ->
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.roadsideRefuelUnit(id)
+                },
+                onRestDriver = { id ->
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.restDriver(id)
                 },
                 onDismiss = { viewModel.openGpsInspector(null) },
             )

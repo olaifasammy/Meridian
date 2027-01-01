@@ -38,6 +38,24 @@ class GameSaveStore(context: Context) {
             put("hubLv", JSONObject().apply {
                 state.hubLevels.forEach { (code, lv) -> put(code, lv) }
             })
+            put("hubFuel", JSONObject().apply {
+                state.hubFuelStorageLiters.forEach { (code, liters) -> put(code, liters) }
+            })
+            put("hubChargers", JSONArray(state.hubChargingStations.toList()))
+            put("pendingFuelOrders", JSONArray().apply {
+                state.pendingFuelOrders.forEach { o ->
+                    put(JSONObject().apply {
+                        put("id", o.id)
+                        put("hubCode", o.hubCode)
+                        put("liters", o.liters)
+                        put("costPaid", o.costPaid)
+                        put("discountPct", o.discountPct)
+                        put("arrivalEpochMs", o.arrivalEpochMs)
+                    })
+                }
+            })
+            put("activePermits", JSONArray(state.activePermits.toList()))
+            put("borderPreClearance", state.borderPreClearanceEnabled)
             put("routes", JSONArray().apply {
                 state.openedRoutes.forEach { rt ->
                     put(JSONObject().apply {
@@ -167,6 +185,23 @@ class GameSaveStore(context: Context) {
                     }
                 }
             }
+            val hubFuel = mutableMapOf<String, Double>()
+            root.optJSONObject("hubFuel")?.let { obj ->
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val code = keys.next()
+                    if (code in WorldCatalog.hubsByCode) {
+                        hubFuel[code] = obj.optDouble(code, 18_000.0).coerceAtLeast(0.0)
+                    }
+                }
+            }
+            val hubChargers = mutableSetOf<String>()
+            root.optJSONArray("hubChargers")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val code = arr.optString(i)
+                    if (code in WorldCatalog.hubsByCode) hubChargers.add(code)
+                }
+            }
             MeridianUiState(
                 companyName = root.optString("companyName", "Meridian Europe").ifBlank { "Meridian Europe" },
                 companyLogoIndex = root.optInt("logoIdx", 0).coerceIn(0, CompanyLogoCatalog.presets.lastIndex),
@@ -197,6 +232,31 @@ class GameSaveStore(context: Context) {
                 onTimeDeliveries = root.optInt("onTime", 0),
                 unlockedHubCodes = if (hubs.isEmpty()) setOf(hq) else hubs,
                 hubLevels = hubLevels,
+                hubFuelStorageLiters = hubFuel,
+                pendingFuelOrders = buildList {
+                    root.optJSONArray("pendingFuelOrders")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            add(
+                                PendingFuelOrder(
+                                    id = o.optString("id"),
+                                    hubCode = o.optString("hubCode"),
+                                    liters = o.optDouble("liters", 0.0),
+                                    costPaid = o.optDouble("costPaid", 0.0),
+                                    discountPct = o.optInt("discountPct", 0),
+                                    arrivalEpochMs = o.optLong("arrivalEpochMs", 0L),
+                                ),
+                            )
+                        }
+                    }
+                },
+                hubChargingStations = hubChargers,
+                activePermits = buildSet {
+                    root.optJSONArray("activePermits")?.let { arr ->
+                        for (i in 0 until arr.length()) add(arr.optString(i))
+                    }
+                },
+                borderPreClearanceEnabled = root.optBoolean("borderPreClearance", false),
                 openedRoutes = routes,
                 fleet = fleet,
                 trailers = trailers,
@@ -233,6 +293,14 @@ class GameSaveStore(context: Context) {
         put("fat", u.driverFatiguePct)
         put("st", u.status.name)
         put("stT", u.statusTimerHours)
+        put("opSt", u.operationalState.name)
+        put("curSpd", u.currentSpeedKmh)
+        put("tgtSpd", u.targetSpeedKmh)
+        put("fuelPct", u.fuelPct)
+        put("engOn", u.engineRunning)
+        put("phT", u.phaseTimerHours)
+        put("hosH", u.drivingHoursSinceRest)
+        put("dotV", u.dotViolationsCount)
         put("lp", u.lifetimeProfit)
         put("dc", u.deliveriesCompleted)
         put("pp", u.purchasePrice)
@@ -318,6 +386,16 @@ class GameSaveStore(context: Context) {
             driverFatiguePct = o.optDouble("fat", 10.0),
             status = UnitStatus.valueOf(o.optString("st", UnitStatus.IDLE.name)),
             statusTimerHours = o.optDouble("stT", 0.0),
+            operationalState = runCatching {
+                OperationalState.valueOf(o.optString("opSt", OperationalState.STATIONED.name))
+            }.getOrDefault(OperationalState.STATIONED),
+            currentSpeedKmh = o.optDouble("curSpd", 0.0),
+            targetSpeedKmh = o.optDouble("tgtSpd", 0.0),
+            fuelPct = o.optDouble("fuelPct", 100.0).coerceIn(0.0, 100.0),
+            engineRunning = o.optBoolean("engOn", false),
+            phaseTimerHours = o.optDouble("phT", 0.0),
+            drivingHoursSinceRest = o.optDouble("hosH", 0.0).coerceAtLeast(0.0),
+            dotViolationsCount = o.optInt("dotV", 0).coerceAtLeast(0),
             assignment = asg,
             lifetimeProfit = o.optDouble("lp", 0.0),
             deliveriesCompleted = o.optInt("dc", 0),

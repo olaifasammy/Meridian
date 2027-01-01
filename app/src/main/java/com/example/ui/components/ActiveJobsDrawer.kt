@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.FleetUnit
+import com.example.game.OperationalState
 import com.example.game.TransportMode
 import com.example.game.UnitStatus
 import com.example.game.WorldCatalog
@@ -388,10 +389,13 @@ private fun DrawerJobRow(
     altBg: Boolean,
 ) {
     val asg = unit.assignment ?: return
-    val statusColor = when (unit.status) {
-        UnitStatus.EN_ROUTE -> SignalEmerald
-        UnitStatus.DELAYED -> HighwayAmber
-        UnitStatus.BROKEN_DOWN -> CriticalCoral
+    val opState = unit.effectiveOperationalState
+    val statusColor = when (opState) {
+        OperationalState.CRUISING, OperationalState.EN_ROUTE -> SignalEmerald
+        OperationalState.DEPARTING, OperationalState.APPROACHING -> MaritimeCyan
+        OperationalState.OVERSPEEDING, OperationalState.BREAKDOWN -> CriticalCoral
+        OperationalState.CRAWLING, OperationalState.DELAYED, OperationalState.LOADING,
+        OperationalState.OFFLOADING, OperationalState.STARTING_ENGINE -> HighwayAmber
         else -> MaritimeCyan
     }
     val modeIcon = when (unit.mode) {
@@ -400,13 +404,9 @@ private fun DrawerJobRow(
         TransportMode.AIR -> Icons.Rounded.Flight
     }
     val remainingKm = (asg.totalDistanceKm - asg.traveledKm).coerceAtLeast(0.0)
-    val speedVal = when (unit.status) {
-        UnitStatus.EN_ROUTE -> unit.cruiseSpeedKmh
-        UnitStatus.DELAYED -> unit.cruiseSpeedKmh * 0.62
-        else -> 0.0
-    }
+    val speedVal = unit.currentSpeedKmh
     val etaHours = remainingKm / speedVal.coerceAtLeast(1.0)
-    val etaText = if (speedVal <= 0.0) "STOP" else if (etaHours < 1.0) "${(etaHours * 60).toInt().coerceAtLeast(1)}m" else String.format(Locale.US, "%.1fh", etaHours)
+    val etaText = if (!opState.isMoving || speedVal <= 0.5) opState.shortLabel else if (etaHours < 1.0) "${(etaHours * 60).toInt().coerceAtLeast(1)}m" else String.format(Locale.US, "%.1fh", etaHours)
 
     Column(
         modifier = Modifier
@@ -457,6 +457,10 @@ private fun DrawerJobRow(
                                 .size(6.dp)
                                 .clip(CircleShape)
                                 .background(statusColor),
+                        )
+                        Text(
+                            text = opState.shortLabel,
+                            style = MonoSmall.copy(color = statusColor, fontSize = 8.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                     Row(
@@ -525,9 +529,9 @@ private fun DrawerJobRow(
                 ((Math.toDegrees(atan2(sin(dLon) * cos(lat2), cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon))) + 360) % 360).toInt()
             } else 0
             val speedLabel = if (unit.mode == TransportMode.SEA) {
-                "${String.format(Locale.US, "%.1f", speedVal * 0.54)} kts"
+                "${String.format(Locale.US, "%.1f", speedVal * 0.54)} kts ${unit.speedTrendSymbol}"
             } else {
-                "${String.format(Locale.US, "%.0f", speedVal)} km/h"
+                "${String.format(Locale.US, "%.0f", speedVal)} km/h ${unit.speedTrendSymbol}"
             }
 
             Column(
@@ -557,8 +561,8 @@ private fun DrawerJobRow(
                         style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp),
                     )
                     Text(
-                        text = "WEAR ${String.format(Locale.US, "%.1f", unit.wearPct)}% • CREW ${unit.driverFatiguePct.toInt()}%",
-                        style = MonoSmall.copy(color = if (unit.wearPct > 45) HighwayAmber else SignalEmerald, fontSize = 9.sp),
+                        text = "FUEL ${unit.fuelPct.toInt()}% • ${if (unit.engineRunning) "ENG ON" else "OFF"} • WEAR ${String.format(Locale.US, "%.1f", unit.wearPct)}%",
+                        style = MonoSmall.copy(color = if (unit.wearPct > 45 || unit.fuelPct < 20) HighwayAmber else SignalEmerald, fontSize = 8.5.sp),
                     )
                 }
                 Row(

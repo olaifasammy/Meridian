@@ -40,6 +40,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -64,7 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
 import com.example.audio.MeridianAudioManager
+import com.example.game.DotAndRoadsideSystem
+import com.example.game.DotStatus
+import com.example.game.DynamicWeatherSystem
 import com.example.game.FleetUnit
+import com.example.game.OperationalState
 import com.example.game.RealRouteRepository
 import com.example.game.TransportMode
 import com.example.game.UnitStatus
@@ -105,15 +111,18 @@ fun VehicleGpsInspector(
     onToggleSound: () -> Unit,
     onLocateOnMap: (FleetUnit) -> Unit,
     onRepair: (String) -> Unit,
+    onRoadsideRefuel: (String) -> Unit = {},
+    onRestDriver: (String) -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isMoving = unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED
+    val opState = unit.effectiveOperationalState
+    val isMoving = opState.isMoving && unit.currentSpeedKmh > 0.5
     var showRepairConfirm by remember { mutableStateOf(false) }
 
-    LaunchedEffect(unit.id, unit.mode, isMoving, soundEnabled) {
+    LaunchedEffect(unit.id, unit.mode, isMoving, unit.engineRunning, soundEnabled) {
         if (soundEnabled) {
-            MeridianAudioManager.startDivisionAmbient(unit.mode, isMoving)
+            MeridianAudioManager.startDivisionAmbient(unit.mode, isMoving || unit.engineRunning)
         } else {
             MeridianAudioManager.stopAmbient()
         }
@@ -168,27 +177,37 @@ fun VehicleGpsInspector(
         lonDir,
     )
 
-    val liveSpeedValue = when (unit.status) {
-        UnitStatus.EN_ROUTE -> unit.cruiseSpeedKmh
-        UnitStatus.DELAYED -> unit.cruiseSpeedKmh * 0.62
-        else -> 0.0
-    }
+    val liveSpeedValue = unit.currentSpeedKmh
+    val speedTrend = unit.speedTrendSymbol
     val speedLabel = when (unit.mode) {
-        TransportMode.SEA -> "${String.format(Locale.US, "%.1f", liveSpeedValue * 0.539957)} kts"
-        else -> "${String.format(Locale.US, "%.0f", liveSpeedValue)} km/h"
+        TransportMode.SEA -> "${String.format(Locale.US, "%.1f", liveSpeedValue * 0.539957)} kts $speedTrend"
+        else -> "${String.format(Locale.US, "%.0f", liveSpeedValue)} km/h $speedTrend"
     }
     val altitudeLabel = when (unit.mode) {
-        TransportMode.AIR -> if (isMoving) "FL350 (35,000 ft)" else "GROUND"
+        TransportMode.AIR -> when (opState) {
+            OperationalState.DEPARTING -> "CLIMBING"
+            OperationalState.APPROACHING -> "DESCENDING"
+            OperationalState.CRUISING, OperationalState.EN_ROUTE, OperationalState.OVERSPEEDING -> "FL350 (35,000 ft)"
+            else -> "GROUND"
+        }
         TransportMode.SEA -> "0 m MSL"
-        TransportMode.ROAD -> if (isMoving) "HIGHWAY" else "DEPOT"
+        TransportMode.ROAD -> when (opState) {
+            OperationalState.CRUISING, OperationalState.EN_ROUTE, OperationalState.OVERSPEEDING -> "HIGHWAY"
+            OperationalState.CRAWLING -> "TRAFFIC / YARD"
+            OperationalState.DEPARTING, OperationalState.APPROACHING -> "TERMINAL ROAD"
+            else -> "DEPOT"
+        }
     }
 
-    val statusColor = when (unit.status) {
-        UnitStatus.EN_ROUTE -> SignalEmerald
-        UnitStatus.DELAYED -> HighwayAmber
-        UnitStatus.BROKEN_DOWN -> CriticalCoral
-        UnitStatus.MAINTENANCE, UnitStatus.RESTING -> MaritimeCyan
-        UnitStatus.IDLE -> InkSecondary
+    val statusColor = when (opState) {
+        OperationalState.CRUISING, OperationalState.EN_ROUTE -> SignalEmerald
+        OperationalState.DEPARTING, OperationalState.APPROACHING -> MaritimeCyan
+        OperationalState.OVERSPEEDING, OperationalState.BREAKDOWN -> CriticalCoral
+        OperationalState.CRAWLING, OperationalState.DELAYED, OperationalState.LOADING,
+        OperationalState.OFFLOADING, OperationalState.STARTING_ENGINE -> HighwayAmber
+        OperationalState.REFUELING, OperationalState.CHARGING, OperationalState.RESTING,
+        OperationalState.REPAIRING -> MaritimeCyan
+        OperationalState.STATIONED -> InkSecondary
     }
 
     val modeIcon = when (unit.mode) {
@@ -301,7 +320,7 @@ fun VehicleGpsInspector(
                                         .background(statusColor),
                                 )
                                 Text(
-                                    text = unit.status.label,
+                                    text = opState.label,
                                     style = MonoSmall.copy(
                                         color = statusColor,
                                         fontWeight = FontWeight.Bold,
@@ -396,7 +415,7 @@ fun VehicleGpsInspector(
                 val remainingKm = (asg.totalDistanceKm - asg.traveledKm).coerceAtLeast(0.0)
                 val etaHours = remainingKm / liveSpeedValue.coerceAtLeast(1.0)
                 val etaText = if (!isMoving) {
-                    "STOPPED"
+                    opState.shortLabel
                 } else if (etaHours < 1.0) {
                     "${(etaHours * 60).toInt().coerceAtLeast(1)}m"
                 } else {
@@ -724,8 +743,15 @@ fun VehicleGpsInspector(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        TelemetryReadout("SPEED", speedLabel, unit.mode.accent)
+                        TelemetryReadout("SPEED", speedLabel, if (opState == OperationalState.OVERSPEEDING) CriticalCoral else unit.mode.accent)
+                        TelemetryReadout("STATE", opState.shortLabel, statusColor)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
                         TelemetryReadout("HEADING", String.format(Locale.US, "%03d°", headingDeg), InkWhite)
+                        TelemetryReadout("FUEL", "${unit.fuelPct.toInt()}% • ${if (unit.engineRunning) "ENG ON" else "ENG OFF"}", if (unit.fuelPct < 20) CriticalCoral else SignalEmerald)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -734,24 +760,116 @@ fun VehicleGpsInspector(
                         TelemetryReadout("GPS COORDS", coordText, MaritimeCyan)
                         TelemetryReadout("LEVEL", altitudeLabel, InkSecondary)
                     }
+                    val liveWx = remember(unit.id, unit.currentHubCode, unit.assignment?.progress) {
+                        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                        val dayOfYear = cal.get(java.util.Calendar.DAY_OF_YEAR)
+                        val hourUtc = cal.get(java.util.Calendar.HOUR_OF_DAY) + cal.get(java.util.Calendar.MINUTE) / 60.0
+                        DynamicWeatherSystem.weatherForUnit(unit, dayOfYear, hourUtc, DynamicWeatherSystem.initialStormFronts())
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TelemetryReadout(
+                            "WEATHER",
+                            "${liveWx.condition.label} ${liveWx.temperatureC}°C",
+                            if (liveWx.condition.isHazardous) HighwayAmber else SignalEmerald,
+                        )
+                        TelemetryReadout(
+                            "WIND / VIS",
+                            "${liveWx.windKmh} km/h • ${String.format(Locale.US, "%.1f", liveWx.visibilityKm)} km",
+                            if (liveWx.visibilityKm < 5.0) CriticalCoral else InkSecondary,
+                        )
+                    }
+                    val dotStatus = DotAndRoadsideSystem.evaluateDotStatus(unit)
+                    val dotScore = DotAndRoadsideSystem.complianceScore(unit)
+                    val hosRem = DotAndRoadsideSystem.remainingHosHours(unit)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TelemetryReadout(
+                            "DOT STATUS",
+                            "${dotStatus.label} ($dotScore/100)",
+                            when (dotStatus) {
+                                DotStatus.COMPLIANT -> SignalEmerald
+                                DotStatus.WARNING -> HighwayAmber
+                                DotStatus.OUT_OF_SERVICE -> CriticalCoral
+                            },
+                        )
+                        TelemetryReadout(
+                            "HOS LEFT",
+                            "${String.format(Locale.US, "%.1f", hosRem)}h / 11h",
+                            if (hosRem < 2.0) CriticalCoral else InkWhite,
+                        )
+                    }
+                    val needsRest = unit.assignment != null &&
+                        (unit.status == UnitStatus.EN_ROUTE || unit.status == UnitStatus.DELAYED) &&
+                        (hosRem <= 2.5 || unit.driverFatiguePct >= 65.0)
+                    if (needsRest) {
+                        Button(
+                            onClick = { onRestDriver(unit.id) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaritimeCyan,
+                                contentColor = InkDark,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "PULL OVER TO REST (3.5h • Reset HOS)",
+                                style = MonoSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                            )
+                        }
+                    }
+                    if (unit.fuelPct <= DotAndRoadsideSystem.LOW_FUEL_ALERT_PCT && unit.assignment != null) {
+                        val (estLiters, estCost) = DotAndRoadsideSystem.estimateRoadsideRefuelCost(unit, 1.65, 1.25)
+                        Button(
+                            onClick = { onRoadsideRefuel(unit.id) },
+                            enabled = (currentCash ?: Double.MAX_VALUE) >= estCost,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HighwayAmber,
+                                contentColor = InkDark,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "ROADSIDE REFUEL (+${estLiters.toInt()}L) • $${formatCompact(estCost)}",
+                                style = MonoSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                            )
+                        }
+                    }
                 }
 
                 Spacer(Modifier.width(12.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val fuelColor = when {
+                        unit.fuelPct <= DotAndRoadsideSystem.LOW_FUEL_ALERT_PCT -> CriticalCoral
+                        unit.fuelPct <= 40.0 -> HighwayAmber
+                        else -> SignalEmerald
+                    }
+                    RadialArcGauge(
+                        label = "FUEL",
+                        valueText = "${unit.fuelPct.toInt()}%",
+                        fraction = (unit.fuelPct / 100.0).toFloat(),
+                        color = fuelColor,
+                        size = 44.dp,
+                    )
                     RadialArcGauge(
                         label = "HULL",
                         valueText = "${unit.conditionPct.toInt()}%",
                         fraction = (unit.conditionPct / 100.0).toFloat(),
                         color = conditionColor,
-                        size = 50.dp,
+                        size = 44.dp,
                     )
                     RadialArcGauge(
                         label = "CREW",
                         valueText = "${unit.driverFatiguePct.toInt()}%",
                         fraction = (unit.driverFatiguePct / 100.0).toFloat(),
                         color = fatigueColor,
-                        size = 50.dp,
+                        size = 44.dp,
                     )
                 }
             }

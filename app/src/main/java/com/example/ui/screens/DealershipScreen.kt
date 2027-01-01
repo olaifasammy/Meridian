@@ -270,7 +270,26 @@ fun DealershipScreen(
             .fillMaxSize()
             .background(ShowroomAbyss),
     ) {
-        // === 1. MONUMENTAL SPOTLIGHT HERO STAGE ===
+        // Dedicated Top Bar outside the image stage so it never overlaps the vehicle
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF060B14)),
+        ) {
+            ShowroomTopBar(
+                division = division,
+                trailerMode = false,
+                spareTrailerCount = uiState.spareTrailers.size,
+                cash = uiState.cash,
+                creditSubLabel = "CR $${formatCompact(availableCredit)}",
+                accent = accent,
+                onSelectMode = { trailerStoreMode = it },
+                onClose = onClose,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        // === 1. MONUMENTAL SPOTLIGHT HERO STAGE (Clean & Unobstructed) ===
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -287,9 +306,7 @@ fun DealershipScreen(
                     isGovRegistered = false,
                     onPlateClick = { showPlateDialog = true },
                     showTopTelemetry = false,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 62.dp),
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else {
                 AnimatedContent(
@@ -314,37 +331,21 @@ fun DealershipScreen(
                     )
                 }
 
-                // Soft vignette only for full-bleed 3D photo mode
+                // Subtle bottom seam fade only — never covers the vehicle image
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color(0xBA04070D),
-                                0.24f to Color.Transparent,
-                                0.78f to Color.Transparent,
+                                0.0f to Color.Transparent,
+                                0.88f to Color.Transparent,
                                 1.0f to ShowroomAbyss,
                             ),
                         ),
                 )
             }
 
-            // Minimalist Single-Row Top Bar
-            ShowroomTopBar(
-                division = division,
-                trailerMode = false,
-                spareTrailerCount = uiState.spareTrailers.size,
-                cash = uiState.cash,
-                creditSubLabel = "CR $${formatCompact(availableCredit)}",
-                accent = accent,
-                onSelectMode = { trailerStoreMode = it },
-                onClose = onClose,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth(),
-            )
-
-            // Floating 3D / RIG view toggle pill anchored cleanly in stage top-right
+            // Compact corner 3D / RIG view toggle pill anchored cleanly at top-right
             if (division == TransportMode.ROAD) {
                 Surface(
                     onClick = { showRigBay = !showRigBay },
@@ -353,27 +354,26 @@ fun DealershipScreen(
                     border = BorderStroke(1.dp, if (showRigBay) MaritimeCyan.copy(alpha = 0.65f) else ShowroomHairlineStrong),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(top = 56.dp, end = 12.dp)
+                        .padding(top = 6.dp, end = 10.dp)
                         .minimumInteractiveComponentSize()
                         .testTag("toggle_xray_blueprint"),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Visibility,
                             contentDescription = "Toggle stage view",
                             tint = if (showRigBay) MaritimeCyan else InkWhite,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(12.dp),
                         )
                         Text(
                             text = if (showRigBay) "3D STUDIO" else "RIG BAY",
                             style = MonoSmall.copy(
                                 color = if (showRigBay) MaritimeCyan else InkWhite,
-                                fontSize = 8.5.sp,
+                                fontSize = 8.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 0.8.sp,
                             ),

@@ -1804,7 +1804,7 @@ object WorldCatalog {
             modelName = "Volvo FM 500 I-Save",
             manufacturerId = "volvo",
             mode = TransportMode.ROAD,
-            purchasePrice = 118_000.0,
+            purchasePrice = 141_500.0,
             payloadTons = 24.0,
             cruiseSpeedKmh = 84.0,
             fuelBurnPerKm = 0.27,
@@ -1827,7 +1827,7 @@ object WorldCatalog {
             modelName = "Volvo FH16 Aero 750",
             manufacturerId = "volvo",
             mode = TransportMode.ROAD,
-            purchasePrice = 172_000.0,
+            purchasePrice = 206_500.0,
             payloadTons = 28.5,
             cruiseSpeedKmh = 89.0,
             fuelBurnPerKm = 0.34,
@@ -1850,7 +1850,7 @@ object WorldCatalog {
             modelName = "Volvo FH Aero 25.25m EcoCombi",
             manufacturerId = "volvo",
             mode = TransportMode.ROAD,
-            purchasePrice = 258_000.0,
+            purchasePrice = 309_500.0,
             payloadTons = 38.0,
             cruiseSpeedKmh = 88.0,
             fuelBurnPerKm = 0.38,
@@ -1873,7 +1873,7 @@ object WorldCatalog {
             modelName = "Mercedes Actros 1846 Express",
             manufacturerId = "mercedes",
             mode = TransportMode.ROAD,
-            purchasePrice = 148_000.0,
+            purchasePrice = 177_500.0,
             payloadTons = 23.0,
             cruiseSpeedKmh = 90.0,
             fuelBurnPerKm = 0.29,
@@ -1896,7 +1896,7 @@ object WorldCatalog {
             modelName = "Mercedes-Benz Actros L ProCabin",
             manufacturerId = "mercedes",
             mode = TransportMode.ROAD,
-            purchasePrice = 215_000.0,
+            purchasePrice = 258_000.0,
             payloadTons = 26.0,
             cruiseSpeedKmh = 92.0,
             fuelBurnPerKm = 0.36,
@@ -1919,7 +1919,7 @@ object WorldCatalog {
             modelName = "Mercedes Actros 2553 ADR Silo",
             manufacturerId = "mercedes",
             mode = TransportMode.ROAD,
-            purchasePrice = 225_000.0,
+            purchasePrice = 270_000.0,
             payloadTons = 30.0,
             cruiseSpeedKmh = 87.0,
             fuelBurnPerKm = 0.36,
@@ -1942,7 +1942,7 @@ object WorldCatalog {
             modelName = "Scania R560 Super Steel Deck",
             manufacturerId = "scania",
             mode = TransportMode.ROAD,
-            purchasePrice = 198_000.0,
+            purchasePrice = 237_500.0,
             payloadTons = 31.0,
             cruiseSpeedKmh = 91.0,
             fuelBurnPerKm = 0.34,
@@ -1965,7 +1965,7 @@ object WorldCatalog {
             modelName = "Scania S770 V8 Highline",
             manufacturerId = "scania",
             mode = TransportMode.ROAD,
-            purchasePrice = 285_000.0,
+            purchasePrice = 342_000.0,
             payloadTons = 46.0,
             cruiseSpeedKmh = 87.0,
             fuelBurnPerKm = 0.45,
@@ -1988,7 +1988,7 @@ object WorldCatalog {
             modelName = "MAN TGX 18.520 EfficientLine",
             manufacturerId = "man",
             mode = TransportMode.ROAD,
-            purchasePrice = 138_000.0,
+            purchasePrice = 165_500.0,
             payloadTons = 25.0,
             cruiseSpeedKmh = 88.0,
             fuelBurnPerKm = 0.28,
@@ -2011,7 +2011,7 @@ object WorldCatalog {
             modelName = "MAN TGX Individual Lion S 640",
             manufacturerId = "man",
             mode = TransportMode.ROAD,
-            purchasePrice = 245_000.0,
+            purchasePrice = 294_000.0,
             payloadTons = 34.5,
             cruiseSpeedKmh = 91.0,
             fuelBurnPerKm = 0.37,
@@ -2331,7 +2331,7 @@ object WorldCatalog {
             TransportMode.AIR -> Random.nextDouble(23_000.0, 38_000.0) + dist * 21.0
         }
         val combinedMult = cargo.rateMultiplier * equipment.rateBonus * product.rateMultiplier
-        val basePayout = ((estFuel + handling + baseMargin * combinedMult) / 100.0).roundToInt() * 100.0
+        val basePayout = (((estFuel + handling + baseMargin * combinedMult) * 0.70) / 100.0).roundToInt() * 100.0
         val urgentBonus = ((basePayout * 0.18) / 50.0).roundToInt() * 50.0
         val penaltyFee = ((basePayout * 0.12) / 50.0).roundToInt() * 50.0
         val slaHours = estHours * cargo.urgencyHoursFactor + 1.5

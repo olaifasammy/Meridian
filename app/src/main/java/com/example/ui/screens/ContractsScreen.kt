@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,12 +33,16 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.example.game.CargoType
 import com.example.game.ContractOffer
 import com.example.game.EquipmentType
+import com.example.game.JobAuction
 import com.example.game.MeridianUiState
 import com.example.game.MeridianViewModel
 import com.example.game.TransportMode
@@ -109,6 +115,7 @@ fun ContractsScreen(
     uiState: MeridianUiState,
     onSelectContract: (ContractOffer) -> Unit,
     onRefreshBoard: () -> Unit,
+    onPlaceBid: (String, Double) -> Unit = { _, _ -> },
     onGoToMap: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -146,6 +153,7 @@ fun ContractsScreen(
     var sortBy by remember(activeDiv) { mutableStateOf(DispatchSort.NET_PROFIT) }
     var hubFilter by remember(activeDiv) { mutableStateOf("ALL") }
     var showRefreshConfirm by remember { mutableStateOf(false) }
+    var showBidBoard by remember { mutableStateOf(false) }
 
     val divFleet = uiState.divisionFleet
     val readyUnits = divFleet.filter { it.status == UnitStatus.IDLE }
@@ -215,7 +223,7 @@ fun ContractsScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (activeDiv == TransportMode.ROAD) "DISPATCH BOARD" else "MARITIME MANIFEST",
+                    text = if (activeDiv == TransportMode.ROAD) "JOBS BOARD" else "MARITIME JOBS",
                     fontFamily = SpaceGroteskFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 21.sp,
@@ -224,7 +232,7 @@ fun ContractsScreen(
                 )
                 Text(
                     text = if (activeDiv == TransportMode.ROAD) {
-                        "Reefer, Lowboy, Flatbed, Double, Curtain & Intermodal loads"
+                        "Standard loads & live reverse-auction freight bids"
                     } else {
                         "ISO Containers, Reefer Slots & Heavy Ro-Ro port charters"
                     },
@@ -263,9 +271,52 @@ fun ContractsScreen(
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             BoardKpi("OPEN", "${displayed.size}/${uiState.divisionContracts.size}", activeDiv.accent)
+            BoardKpi("LIVE BIDS", "${uiState.activeAuctions.size}", HighwayAmber)
             BoardKpi("READY", "${readyUnits.size}", if (readyUnits.isNotEmpty()) SignalEmerald else InkMuted)
             BoardKpi("IN TRANSIT", "$enRouteCount", MaritimeCyan)
-            BoardKpi("ROUTES", "${openedKeys.size / 2}", HighwayAmber)
+        }
+
+        // Standard Jobs vs Bid House (Reverse Auction) Toggle
+        if (activeDiv == TransportMode.ROAD) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF070D19))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(false to "JOBS (${displayed.size})", true to "LIVE BIDS (${uiState.activeAuctions.size})").forEach { (isBids, label) ->
+                    val selected = showBidBoard == isBids
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) (if (isBids) HighwayAmber.copy(alpha = 0.22f) else activeDiv.accent.copy(alpha = 0.22f)) else Color(0xFF0F1B30))
+                            .border(1.dp, if (selected) (if (isBids) HighwayAmber else activeDiv.accent) else HairlineBorder, RoundedCornerShape(8.dp))
+                            .clickable { showBidBoard = isBids }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MonoSmall.copy(
+                                color = if (selected) (if (isBids) HighwayAmber else activeDiv.accent) else InkWhite,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showBidBoard && activeDiv == TransportMode.ROAD) {
+            LiveBidBoardSection(
+                auctions = uiState.activeAuctions,
+                onPlaceBid = onPlaceBid,
+                modifier = Modifier.weight(1f),
+            )
+            return@Column
         }
 
         // Operational Filter Chips
@@ -486,6 +537,169 @@ fun ContractsScreen(
             onDismiss = { showRefreshConfirm = false },
             confirmTestTag = "confirm_dispatch_refresh",
         )
+    }
+}
+
+@Composable
+private fun LiveBidBoardSection(
+    auctions: List<JobAuction>,
+    onPlaceBid: (String, Double) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    if (auctions.isEmpty()) {
+        Box(
+            modifier = modifier.fillMaxWidth().padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Preparing live reverse-auction tenders…",
+                style = MonoSmall.copy(color = InkMuted, fontSize = 11.sp),
+            )
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Text(
+                text = "REVERSE AUCTION • LOWEST BID WINS WHEN TIMER HITS 00:00",
+                style = MonoSmall.copy(color = HighwayAmber, fontWeight = FontWeight.Bold, fontSize = 9.sp),
+            )
+        }
+        itemsIndexed(auctions, key = { _, a -> a.id }) { _, auc ->
+            val remSec = ((auc.expiresAtMs - nowMs) / 1000L).coerceAtLeast(0L)
+            val mm = remSec / 60L
+            val ss = remSec % 60L
+            val isWinning = auc.currentWinnerId == "player"
+            val bid1 = ((auc.currentBid * 0.97) / 50.0).toInt() * 50.0
+            val bid2 = ((auc.currentBid * 0.94) / 50.0).toInt() * 50.0
+            val floor = auc.startingBid * 0.55
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (isWinning) Color(0xFF0C221A) else Color(0xFF0C1526),
+                border = BorderStroke(1.dp, if (isWinning) SignalEmerald.copy(alpha = 0.7f) else if (remSec < 20) CriticalCoral.copy(alpha = 0.7f) else HighwayAmber.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${auc.originName} → ${auc.destName}",
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = InkWhite,
+                            )
+                            Text(
+                                text = "${auc.cargoName} • ${auc.equipmentType.shortLabel} • ${auc.distanceKm.toInt()} km • ${auc.weightTons.toInt()}t",
+                                style = MonoSmall.copy(color = InkMuted, fontSize = 8.5.sp),
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (remSec < 20) CriticalCoral.copy(alpha = 0.22f) else Color(0xFF14243D),
+                            border = BorderStroke(1.dp, if (remSec < 20) CriticalCoral else StrongBorder),
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "%02d:%02d", mm, ss),
+                                style = MonoSmall.copy(
+                                    color = if (remSec < 20) CriticalCoral else InkWhite,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                ),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("CURRENT LOW BID", style = MonoSmall.copy(color = InkMuted, fontSize = 8.sp))
+                            Text(
+                                text = "$${formatCompact(auc.currentBid)}",
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = if (isWinning) SignalEmerald else HighwayAmber,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = if (isWinning) "LEADING" else "LEADER",
+                                style = MonoSmall.copy(color = if (isWinning) SignalEmerald else InkMuted, fontWeight = FontWeight.Bold, fontSize = 8.sp),
+                            )
+                            Text(
+                                text = auc.currentWinnerName,
+                                style = MonoSmall.copy(color = if (isWinning) SignalEmerald else InkWhite, fontSize = 9.5.sp),
+                            )
+                            Text(
+                                text = "Start $${formatCompact(auc.startingBid)}",
+                                style = MonoSmall.copy(color = InkMuted, fontSize = 8.sp),
+                            )
+                        }
+                    }
+
+                    if (auc.bidHistory.isNotEmpty()) {
+                        val last = auc.bidHistory.first()
+                        Text(
+                            text = "Latest: ${last.bidderName} bid $${formatCompact(last.amount)} (${auc.bidHistory.size} bids)",
+                            style = MonoSmall.copy(color = InkSecondary, fontSize = 8.5.sp),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = { onPlaceBid(auc.id, bid1) },
+                            enabled = remSec > 0 && bid1 >= floor && bid1 < auc.currentBid,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HighwayAmber.copy(alpha = 0.24f),
+                                contentColor = HighwayAmber,
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("-3% • $${formatCompact(bid1)}", style = MonoSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
+                        }
+                        Button(
+                            onClick = { onPlaceBid(auc.id, bid2) },
+                            enabled = remSec > 0 && bid2 >= floor && bid2 < auc.currentBid,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SignalEmerald.copy(alpha = 0.22f),
+                                contentColor = SignalEmerald,
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("-6% • $${formatCompact(bid2)}", style = MonoSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

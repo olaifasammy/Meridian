@@ -22,6 +22,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     private var lastSavedHourBucket = -1
     private var unitCounter = 102
     private var trailerCounter = 201
+    private var elapsedSimWallSec = 0.0
 
     private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<MeridianUiState> = _uiState.asStateFlow()
@@ -121,16 +122,40 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     continue
                 }
                 // Exact 3x real-world time progression: 1 real second = 3 game seconds
+                elapsedSimWallSec += elapsedSec
                 val dtHours = (elapsedSec * REAL_TIME_MULTIPLIER) / 3600.0
                 if (dtHours > 0.0) {
-                    tickSimulation(dtHours = dtHours, prevPopups = updatedPopups)
+                    tickSimulation(dtHours = dtHours, realElapsedSec = elapsedSec, prevPopups = updatedPopups)
                 }
             }
         }
     }
 
-    private fun tickSimulation(dtHours: Double, prevPopups: List<FloatingPayout>) {
+    private fun tickSimulation(
+        dtHours: Double,
+        realElapsedSec: Double = (dtHours * 3600.0) / REAL_TIME_MULTIPLIER,
+        prevPopups: List<FloatingPayout>,
+    ) {
         _uiState.update { s ->
+            // Deliver any fuel tanker orders that have arrived at owned hubs
+            val nowEpoch = System.currentTimeMillis()
+            val (arrivedFuel, stillPendingFuel) = s.pendingFuelOrders.partition { it.arrivalEpochMs <= nowEpoch }
+            val updatedHubFuel = if (arrivedFuel.isNotEmpty()) {
+                val map = s.hubFuelStorageLiters.toMutableMap()
+                for (ord in arrivedFuel) {
+                    val cap = s.hubFuelCapacityOf(ord.hubCode)
+                    val cur = map[ord.hubCode] ?: s.hubFuelStoredOf(ord.hubCode)
+                    map[ord.hubCode] = (cur + ord.liters).coerceAtMost(cap)
+                }
+                map
+            } else {
+                s.hubFuelStorageLiters
+            }
+            val arrivedFuelToast = if (arrivedFuel.isNotEmpty()) {
+                val first = arrivedFuel.first()
+                "Fuel tanker delivered +${first.liters.toInt()}L to ${first.hubCode}."
+            } else null
+
             var cash = s.cash
             var gold = s.gold
             var day = s.gameDay
@@ -187,8 +212,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 if (nwHist.size > 24) nwHist.removeAt(0)
             }
 
-            // Weather storm fronts disabled per user request
-            val storms = emptyList<WeatherStorm>()
+            // Advance dynamic global weather fronts realistically across locations
+            val storms = DynamicWeatherSystem.advanceStorms(s.storms, dtHours, day)
 
             // Update fleet units with realistic transit physics
             val updatedFleet = s.fleet.map { unit ->
@@ -209,24 +234,71 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                             )
                             unit.copy(
                                 status = UnitStatus.IDLE,
+                                operationalState = OperationalState.STATIONED,
+                                currentSpeedKmh = 0.0,
+                                targetSpeedKmh = 0.0,
+                                engineRunning = false,
                                 conditionPct = 100.0,
                                 statusTimerHours = 0.0,
+                                phaseTimerHours = 0.0,
                             )
                         } else {
-                            unit.copy(statusTimerHours = rem)
+                            unit.copy(
+                                operationalState = OperationalState.REPAIRING,
+                                currentSpeedKmh = 0.0,
+                                targetSpeedKmh = 0.0,
+                                engineRunning = false,
+                                statusTimerHours = rem,
+                            )
                         }
                     }
 
                     UnitStatus.RESTING -> {
                         val rem = unit.statusTimerHours - dtHours
+                        val hasAssignment = unit.assignment != null
+                        val nextFuel = if (hasAssignment) {
+                            unit.fuelPct
+                        } else {
+                            (unit.fuelPct + dtHours * 22.0).coerceAtMost(100.0)
+                        }
                         if (rem <= 0.0) {
-                            unit.copy(
-                                status = UnitStatus.IDLE,
-                                driverFatiguePct = 6.0,
-                                statusTimerHours = 0.0,
-                            )
+                            if (hasAssignment) {
+                                unit.copy(
+                                    status = UnitStatus.EN_ROUTE,
+                                    operationalState = OperationalState.STARTING_ENGINE,
+                                    currentSpeedKmh = 0.0,
+                                    targetSpeedKmh = unit.cruiseSpeedKmh * 0.35,
+                                    engineRunning = true,
+                                    fuelPct = nextFuel,
+                                    driverFatiguePct = 8.0,
+                                    drivingHoursSinceRest = 0.0,
+                                    statusTimerHours = 0.0,
+                                    phaseTimerHours = VehicleTelemetryPhysics.startingEngineDurationHours(unit.mode),
+                                )
+                            } else {
+                                unit.copy(
+                                    status = UnitStatus.IDLE,
+                                    operationalState = if (nextFuel < 98.0) OperationalState.REFUELING else OperationalState.STATIONED,
+                                    currentSpeedKmh = 0.0,
+                                    targetSpeedKmh = 0.0,
+                                    engineRunning = false,
+                                    fuelPct = nextFuel,
+                                    driverFatiguePct = 6.0,
+                                    drivingHoursSinceRest = 0.0,
+                                    statusTimerHours = 0.0,
+                                )
+                            }
                         } else {
                             unit.copy(
+                                operationalState = if (!hasAssignment && unit.driverFatiguePct <= 22.0 && nextFuel < 99.0) {
+                                    OperationalState.CHARGING
+                                } else {
+                                    OperationalState.RESTING
+                                },
+                                currentSpeedKmh = 0.0,
+                                targetSpeedKmh = 0.0,
+                                engineRunning = false,
+                                fuelPct = nextFuel,
                                 driverFatiguePct = (unit.driverFatiguePct - dtHours * 24.0).coerceAtLeast(6.0),
                                 statusTimerHours = rem,
                             )
@@ -234,23 +306,178 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     }
 
                     UnitStatus.EN_ROUTE, UnitStatus.DELAYED -> {
-                        val asg = unit.assignment ?: return@map unit.copy(status = UnitStatus.IDLE)
+                        val asg = unit.assignment ?: return@map unit.copy(
+                            status = UnitStatus.IDLE,
+                            operationalState = OperationalState.STATIONED,
+                            currentSpeedKmh = 0.0,
+                            targetSpeedKmh = 0.0,
+                            engineRunning = false,
+                        )
                         val destHub = WorldCatalog.hubsByCode[asg.destCode]
-                        val inStorm: WeatherStorm? = null
-                        val weatherFactor = 1.0
-                        val fatigueFactor = if (unit.driverFatiguePct > 78.0) 0.84 else 1.0
-                        val condFactor = if (unit.conditionPct < 45.0) 0.86 else 1.0
-                        val effectiveSpeed = unit.cruiseSpeedKmh * weatherFactor * fatigueFactor * condFactor
-                        val stepKm = effectiveSpeed * dtHours
+                        val unitWeather = DynamicWeatherSystem.weatherForUnit(unit, day, hourFloat, storms)
+                        val inStorm = if (unitWeather.condition.isHazardous) {
+                            WeatherStorm("wx_${unit.id}", unitWeather.condition.label, 0f, 0f, 0f, 0f, 1.0 - unitWeather.speedFactor)
+                        } else null
+
+                        // Pre-departure phased sequence: LOADING -> STARTING_ENGINE -> DEPARTING
+                        if (asg.traveledKm <= 0.0 && unit.phaseTimerHours > 0.0) {
+                            val nextPhase = (unit.phaseTimerHours - dtHours).coerceAtLeast(0.0)
+                            val nextElapsed = asg.elapsedHours + dtHours
+                            if (unit.operationalState == OperationalState.LOADING) {
+                                return@map if (nextPhase <= 0.0) {
+                                    unit.copy(
+                                        operationalState = OperationalState.STARTING_ENGINE,
+                                        currentSpeedKmh = 0.0,
+                                        targetSpeedKmh = 0.0,
+                                        engineRunning = true,
+                                        phaseTimerHours = VehicleTelemetryPhysics.startingEngineDurationHours(unit.mode),
+                                        assignment = asg.copy(elapsedHours = nextElapsed),
+                                    )
+                                } else {
+                                    unit.copy(
+                                        operationalState = OperationalState.LOADING,
+                                        currentSpeedKmh = 0.0,
+                                        targetSpeedKmh = 0.0,
+                                        engineRunning = false,
+                                        phaseTimerHours = nextPhase,
+                                        assignment = asg.copy(elapsedHours = nextElapsed),
+                                    )
+                                }
+                            } else if (unit.operationalState == OperationalState.STARTING_ENGINE) {
+                                return@map if (nextPhase <= 0.0) {
+                                    unit.copy(
+                                        operationalState = OperationalState.DEPARTING,
+                                        currentSpeedKmh = 0.0,
+                                        targetSpeedKmh = unit.cruiseSpeedKmh * 0.34,
+                                        engineRunning = true,
+                                        phaseTimerHours = 0.0,
+                                        assignment = asg.copy(elapsedHours = nextElapsed),
+                                    )
+                                } else {
+                                    unit.copy(
+                                        operationalState = OperationalState.STARTING_ENGINE,
+                                        currentSpeedKmh = 0.0,
+                                        targetSpeedKmh = 0.0,
+                                        engineRunning = true,
+                                        phaseTimerHours = nextPhase,
+                                        assignment = asg.copy(elapsedHours = nextElapsed),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Real-time speed acceleration/deceleration physics
+                        val targetSpeedKmh = VehicleTelemetryPhysics.computeTargetSpeedKmh(
+                            unit = unit,
+                            asg = asg,
+                            elapsedSimSeconds = elapsedSimWallSec,
+                            inStorm = inStorm != null,
+                        )
+                        val liveSpeedKmh = VehicleTelemetryPhysics.stepSpeedKmh(
+                            currentKmh = unit.currentSpeedKmh,
+                            targetKmh = targetSpeedKmh,
+                            mode = unit.mode,
+                            realElapsedSec = realElapsedSec.coerceIn(0.05, 5.0),
+                        )
+                        val avgStepSpeed = ((unit.currentSpeedKmh + liveSpeedKmh) * 0.5).coerceAtLeast(1.0)
+                        val stepKm = avgStepSpeed * dtHours
                         val nextTraveled = (asg.traveledKm + stepKm).coerceAtMost(asg.totalDistanceKm)
                         val nextElapsed = asg.elapsedHours + dtHours
+                        val isOverspeeding = liveSpeedKmh > unit.cruiseSpeedKmh * 1.035
+                        val fuelMult = DotAndRoadsideSystem.fuelBurnMultiplier(unit, unitWeather, isOverspeeding)
+                        val fuelUsedPct = (stepKm / unit.maxRangeKm.coerceAtLeast(450).toDouble()) * 100.0 * fuelMult
+                        val nextFuelPct = (unit.fuelPct - fuelUsedPct).coerceAtLeast(0.0)
                         val baseWearDelta = when (unit.mode) {
                             TransportMode.ROAD -> stepKm * 0.011 * unit.wearFactor
                             TransportMode.SEA -> stepKm * 0.0028
                             TransportMode.AIR -> stepKm * 0.0019
                         }
-                        val nextCond = (unit.conditionPct - baseWearDelta).coerceAtLeast(6.0)
-                        val nextFatigue = (unit.driverFatiguePct + dtHours * 3.1 * unit.fatigueFactor).coerceAtMost(100.0)
+                        val overspeedWearMult = if (isOverspeeding) 1.35 else 1.0
+                        val nextCond = (unit.conditionPct - baseWearDelta * overspeedWearMult * unitWeather.wearFactor).coerceAtLeast(6.0)
+                        val fatigueRate = DotAndRoadsideSystem.fatigueRatePerHour(unit, hourFloat, unitWeather, isOverspeeding)
+                        val nextFatigue = (unit.driverFatiguePct + dtHours * fatigueRate).coerceAtMost(100.0)
+                        val nextHosHours = unit.drivingHoursSinceRest + dtHours
+                        var nextDotViolations = unit.dotViolationsCount
+
+                        // Random roadside DOT weighbridge / compliance inspection check for Road units
+                        if (unit.mode == TransportMode.ROAD && Random.nextDouble() < 0.008 * dtHours) {
+                            val candidate = unit.copy(
+                                conditionPct = nextCond,
+                                driverFatiguePct = nextFatigue,
+                                drivingHoursSinceRest = nextHosHours,
+                                dotViolationsCount = nextDotViolations,
+                            )
+                            val dotRes = DotAndRoadsideSystem.evaluateDotStatus(candidate)
+                            if (dotRes == DotStatus.OUT_OF_SERVICE || dotRes == DotStatus.WARNING) {
+                                val fine = if (dotRes == DotStatus.OUT_OF_SERVICE) 4_800.0 else 1_250.0
+                                cash = (cash - fine).coerceAtLeast(0.0)
+                                nextDotViolations += 1
+                                val forcedRestHours = if (dotRes == DotStatus.OUT_OF_SERVICE) 6.0 else 3.5
+                                val hosOrFatigueViolation =
+                                    nextHosHours > DotAndRoadsideSystem.MAX_DAILY_DRIVE_HOURS ||
+                                        nextFatigue > 78.0 ||
+                                        dotRes == DotStatus.OUT_OF_SERVICE
+                                newEvents.add(
+                                    0,
+                                    GameEvent(
+                                        id = eventIdCounter++,
+                                        day = day,
+                                        hour = hourFloat.toInt(),
+                                        title = "DOT ${dotRes.label}: ${unit.callsign}",
+                                        detail = "Fine (-$${formatCompact(fine)})" +
+                                            (if (hosOrFatigueViolation) " • Forced ${forcedRestHours}h rest" else "") +
+                                            " • HOS ${String.format(java.util.Locale.US, "%.1f", nextHosHours)}h • Cond ${nextCond.toInt()}%",
+                                        severity = if (dotRes == DotStatus.OUT_OF_SERVICE) EventSeverity.CRITICAL else EventSeverity.WARNING,
+                                    ),
+                                )
+                                if (hosOrFatigueViolation) {
+                                    return@map unit.copy(
+                                        conditionPct = nextCond,
+                                        odometerKm = unit.odometerKm + stepKm,
+                                        driverFatiguePct = nextFatigue,
+                                        drivingHoursSinceRest = nextHosHours,
+                                        dotViolationsCount = nextDotViolations,
+                                        fuelPct = nextFuelPct,
+                                        currentSpeedKmh = 0.0,
+                                        targetSpeedKmh = 0.0,
+                                        engineRunning = false,
+                                        operationalState = OperationalState.RESTING,
+                                        status = UnitStatus.RESTING,
+                                        statusTimerHours = forcedRestHours,
+                                        assignment = asg.copy(traveledKm = nextTraveled, elapsedHours = nextElapsed),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Emergency fuel exhaustion stall
+                        if (nextFuelPct <= 0.5) {
+                            newEvents.add(
+                                0,
+                                GameEvent(
+                                    id = eventIdCounter++,
+                                    day = day,
+                                    hour = hourFloat.toInt(),
+                                    title = "${unit.callsign} OUT OF FUEL",
+                                    detail = "Stalled en route to ${asg.destCode}. Use Roadside Refuel in telemetry.",
+                                    severity = EventSeverity.CRITICAL,
+                                ),
+                            )
+                            return@map unit.copy(
+                                conditionPct = nextCond,
+                                odometerKm = unit.odometerKm + stepKm,
+                                driverFatiguePct = nextFatigue,
+                                drivingHoursSinceRest = nextHosHours,
+                                dotViolationsCount = nextDotViolations,
+                                fuelPct = 0.5,
+                                currentSpeedKmh = 0.0,
+                                targetSpeedKmh = 0.0,
+                                engineRunning = false,
+                                operationalState = OperationalState.BREAKDOWN,
+                                status = UnitStatus.BROKEN_DOWN,
+                                assignment = asg.copy(traveledKm = nextTraveled, elapsedHours = nextElapsed),
+                            )
+                        }
 
                         // Breakdown risk when condition < 28%, actively reduced by heavy-grip / pro tires
                         val breakdownChance = (0.012 * dtHours) / unit.gripSafetyFactor.coerceAtLeast(0.75)
@@ -271,6 +498,11 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                                 conditionPct = nextCond,
                                 odometerKm = unit.odometerKm + stepKm,
                                 driverFatiguePct = nextFatigue,
+                                fuelPct = nextFuelPct,
+                                currentSpeedKmh = 0.0,
+                                targetSpeedKmh = 0.0,
+                                engineRunning = false,
+                                operationalState = OperationalState.BREAKDOWN,
                                 status = UnitStatus.BROKEN_DOWN,
                                 incidentsCount = unit.incidentsCount + 1,
                                 ageRating = (unit.ageRating + 0.12).coerceAtMost(5.0),
@@ -279,7 +511,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         }
 
                         if (nextTraveled >= asg.totalDistanceKm) {
-                            // Delivery completed!
+                            // Delivery completed! Transition smoothly to OFFLOADING at destination hub
                             val onTime = nextElapsed <= asg.slaDeadlineHours
                             val payoutTotal = if (onTime) {
                                 asg.payout + asg.urgentBonus
@@ -316,9 +548,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                                     hour = hourFloat.toInt(),
                                     title = "${unit.callsign} Delivered ${asg.destCode}",
                                     detail = if (onTime) {
-                                        "+$${formatCompact(payoutTotal)} (incl. SLA bonus)"
+                                        "+$${formatCompact(payoutTotal)} (incl. SLA bonus) • Offloading"
                                     } else {
-                                        "+$${formatCompact(payoutTotal)} (late penalty applied)"
+                                        "+$${formatCompact(payoutTotal)} (late penalty applied) • Offloading"
                                     },
                                     severity = if (onTime) EventSeverity.SUCCESS else EventSeverity.WARNING,
                                 ),
@@ -339,16 +571,35 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                                 conditionPct = nextCond,
                                 odometerKm = unit.odometerKm + stepKm,
                                 driverFatiguePct = nextFatigue,
+                                fuelPct = nextFuelPct,
+                                currentSpeedKmh = 0.0,
+                                targetSpeedKmh = 0.0,
+                                engineRunning = false,
+                                operationalState = OperationalState.OFFLOADING,
+                                phaseTimerHours = VehicleTelemetryPhysics.offloadingDurationHours(unit.mode),
                                 status = UnitStatus.IDLE,
                                 assignment = null,
                                 lifetimeProfit = unit.lifetimeProfit + netTrip,
                                 deliveriesCompleted = unit.deliveriesCompleted + 1,
                             )
                         } else {
+                            val nextOpState = VehicleTelemetryPhysics.classifyMovingState(
+                                unit = unit,
+                                asg = asg.copy(traveledKm = nextTraveled, elapsedHours = nextElapsed),
+                                currentSpeedKmh = liveSpeedKmh,
+                                inStorm = inStorm != null,
+                            )
                             unit.copy(
                                 conditionPct = nextCond,
                                 odometerKm = unit.odometerKm + stepKm,
                                 driverFatiguePct = nextFatigue,
+                                drivingHoursSinceRest = nextHosHours,
+                                dotViolationsCount = nextDotViolations,
+                                fuelPct = nextFuelPct,
+                                currentSpeedKmh = liveSpeedKmh,
+                                targetSpeedKmh = targetSpeedKmh,
+                                engineRunning = true,
+                                operationalState = nextOpState,
                                 status = if (inStorm != null) UnitStatus.DELAYED else UnitStatus.EN_ROUTE,
                                 assignment = asg.copy(
                                     traveledKm = nextTraveled,
@@ -360,11 +611,47 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     }
 
                     UnitStatus.IDLE, UnitStatus.BROKEN_DOWN -> {
-                        // Gentle crew recovery when parked idle
-                        val recFatigue = if (unit.status == UnitStatus.IDLE) {
-                            (unit.driverFatiguePct - dtHours * 6.5).coerceAtLeast(5.0)
-                        } else unit.driverFatiguePct
-                        unit.copy(driverFatiguePct = recFatigue)
+                        if (unit.status == UnitStatus.BROKEN_DOWN) {
+                            unit.copy(
+                                currentSpeedKmh = 0.0,
+                                targetSpeedKmh = 0.0,
+                                engineRunning = false,
+                                operationalState = OperationalState.BREAKDOWN,
+                            )
+                        } else if (unit.operationalState == OperationalState.OFFLOADING && unit.phaseTimerHours > 0.0) {
+                            val nextPhase = (unit.phaseTimerHours - dtHours).coerceAtLeast(0.0)
+                            if (nextPhase <= 0.0) {
+                                unit.copy(
+                                    operationalState = if (unit.fuelPct < 96.0) OperationalState.REFUELING else OperationalState.STATIONED,
+                                    phaseTimerHours = 0.0,
+                                    currentSpeedKmh = 0.0,
+                                    targetSpeedKmh = 0.0,
+                                    engineRunning = false,
+                                )
+                            } else {
+                                unit.copy(
+                                    phaseTimerHours = nextPhase,
+                                    currentSpeedKmh = 0.0,
+                                    targetSpeedKmh = 0.0,
+                                    engineRunning = false,
+                                )
+                            }
+                        } else {
+                            // Automatic hub turnaround: REFUELING -> RESTING -> STATIONED
+                            val nextFuel = (unit.fuelPct + dtHours * 180.0).coerceAtMost(100.0)
+                            val recFatigue = (unit.driverFatiguePct - dtHours * 6.5).coerceAtLeast(5.0)
+                            val recHos = (unit.drivingHoursSinceRest - dtHours * 1.4).coerceAtLeast(0.0)
+                            val nextOpState = VehicleTelemetryPhysics.classifyParkedState(unit, nextFuel)
+                            unit.copy(
+                                driverFatiguePct = recFatigue,
+                                drivingHoursSinceRest = recHos,
+                                fuelPct = nextFuel,
+                                currentSpeedKmh = 0.0,
+                                targetSpeedKmh = 0.0,
+                                engineRunning = false,
+                                operationalState = nextOpState,
+                            )
+                        }
                     }
                 }
             }
@@ -421,6 +708,52 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 }
             }
 
+            // Advance live reverse-auction job bids
+            val nowMs = System.currentTimeMillis()
+            var nextBidWins = s.bidWinsCount
+            var bidToast: String? = null
+            var nextContractsList: List<ContractOffer> = refreshedContracts
+            val survivingAuctions = mutableListOf<JobAuction>()
+            for (auc in s.activeAuctions) {
+                if (nowMs >= auc.expiresAtMs) {
+                    if (auc.currentWinnerId == "player") {
+                        nextBidWins += 1
+                        val wonContract = BiddingSystem.toWonContract(auc)
+                        if (nextContractsList.none { it.id == wonContract.id }) {
+                            nextContractsList = listOf(wonContract) + nextContractsList
+                        }
+                        bidToast = "WON TENDER: ${auc.originCode} → ${auc.destCode} ($${formatCompact(wonContract.basePayout)})"
+                        newEvents.add(
+                            0,
+                            GameEvent(
+                                id = eventIdCounter++,
+                                day = day,
+                                hour = hourFloat.toInt(),
+                                title = "BID WON: ${auc.originCode} → ${auc.destCode}",
+                                detail = "Added to Jobs board at $${formatCompact(wonContract.basePayout)} • ${auc.cargoName}",
+                                severity = EventSeverity.INFO,
+                            ),
+                        )
+                    }
+                } else {
+                    val timeLeft = auc.expiresAtMs - nowMs
+                    var chance = 0.045
+                    if (timeLeft < 15_000L) chance = 0.16
+                    else if (timeLeft < 45_000L) chance = 0.09
+                    if (auc.currentWinnerId == "player") chance += 0.04
+                    if (Random.nextDouble() < chance) {
+                        val (updatedAuc, outbidPlayer) = BiddingSystem.simulateCompetitorBid(auc, nextBidWins, nowMs)
+                        if (updatedAuc != auc && outbidPlayer) {
+                            bidToast = "Outbid on ${auc.originCode} → ${auc.destCode} at $${formatCompact(updatedAuc.currentBid)}"
+                        }
+                        survivingAuctions.add(updatedAuc)
+                    } else {
+                        survivingAuctions.add(auc)
+                    }
+                }
+            }
+            val nextAuctions = BiddingSystem.ensureActiveAuctions(survivingAuctions, nextContractsList, nowMs)
+
             val nextState = s.copy(
                 gameDay = day,
                 gameHourFloat = hourFloat,
@@ -440,10 +773,15 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 onTimeDeliveries = onTimeCount,
                 fleet = updatedFleet,
                 trailers = updatedTrailers,
-                contracts = refreshedContracts,
+                contracts = nextContractsList,
+                activeAuctions = nextAuctions,
+                bidWinsCount = nextBidWins,
                 storms = storms,
                 events = newEvents.take(20),
                 floatingPayouts = newPopups,
+                hubFuelStorageLiters = updatedHubFuel,
+                pendingFuelOrders = stillPendingFuel,
+                lastToast = arrivedFuelToast ?: bidToast ?: s.lastToast,
                 sfxEvent = tickSfx,
             )
 
@@ -615,8 +953,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             handlingTag = starterProduct.handlingTag,
             payloadTons = starterPayload,
             distanceKm = firstRoute.distanceKm,
-            basePayout = estPayout,
-            urgentBonus = (estPayout * 0.18).roundToInt().toDouble(),
+            basePayout = (estPayout * 0.70).roundToInt().toDouble(),
+            urgentBonus = (estPayout * 0.70 * 0.18).roundToInt().toDouble(),
             penaltyFee = (estPayout * 0.12).roundToInt().toDouble(),
             slaHours = estHours * starterCargo.urgencyHoursFactor + 2.0,
             expiresInHours = 36.0,
@@ -1019,6 +1357,12 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         currentHubCode = contract.originCode,
                         status = UnitStatus.EN_ROUTE,
+                        operationalState = OperationalState.LOADING,
+                        currentSpeedKmh = 0.0,
+                        targetSpeedKmh = 0.0,
+                        engineRunning = false,
+                        fuelPct = 100.0,
+                        phaseTimerHours = VehicleTelemetryPhysics.loadingDurationHours(it.mode),
                         assignment = ActiveAssignment(
                             contractId = contract.id,
                             originCode = contract.originCode,
@@ -1040,10 +1384,26 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     )
                 } else it
             }
+            // Draw refill fuel from the origin hub's Fuel & Oil storage tank
+            val originCode = contract.originCode
+            val neededLiters = when (unit.mode) {
+                TransportMode.ROAD -> (effectiveDistKm * 0.34).coerceIn(120.0, 1200.0)
+                TransportMode.SEA -> (effectiveDistKm * 2.2).coerceIn(1500.0, 18000.0)
+                TransportMode.AIR -> (effectiveDistKm * 3.1).coerceIn(2000.0, 22000.0)
+            }
+            val storedAtOrigin = s.hubFuelStoredOf(originCode)
+            val drawnFromTank = neededLiters.coerceAtMost(storedAtOrigin)
+            val updatedHubFuel = s.hubFuelStorageLiters + (originCode to (storedAtOrigin - drawnFromTank).coerceAtLeast(0.0))
+            val tankNote = if (drawnFromTank >= neededLiters * 0.99) {
+                "Refueled ${drawnFromTank.toInt()}L from $originCode tank"
+            } else {
+                "Tank low! Drew ${drawnFromTank.toInt()}L from $originCode, topped up on market"
+            }
             val updated = s.copy(
                 cash = s.cash - upfrontCost,
                 totalFuelExpense = s.totalFuelExpense + fuelCost,
                 totalMaintenanceExpense = s.totalMaintenanceExpense + handling,
+                hubFuelStorageLiters = updatedHubFuel,
                 fleet = updatedFleet,
                 contracts = s.contracts.filterNot { it.id == contract.id },
                 selectedContractForDispatch = null,
@@ -1055,12 +1415,12 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         day = s.gameDay,
                         hour = s.gameHourFloat.toInt(),
                         title = "${unit.callsign} Dispatched",
-                        detail = "${contract.originCode} → ${contract.destCode} • ${contract.productName} [${contract.equipmentType.shortLabel}]",
+                        detail = "${contract.originCode} → ${contract.destCode} • $tankNote",
                         severity = EventSeverity.INFO,
                     ),
                 ) + s.events).take(20),
                 sfxEvent = GameSfx.AIR_BRAKE_DISPATCH to System.nanoTime(),
-                lastToast = "${unit.callsign} is on its way to ${contract.destCode} with ${contract.productName}!",
+                lastToast = "${unit.callsign} departing ${contract.originCode} • $tankNote",
             )
             saveStore.save(updated)
             updated
@@ -1145,16 +1505,75 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun placeJobBid(auctionId: String, bidAmount: Double) {
+        _uiState.update { s ->
+            val nowMs = System.currentTimeMillis()
+            val target = s.activeAuctions.firstOrNull { it.id == auctionId } ?: return@update s
+            if (nowMs >= target.expiresAtMs) {
+                return@update s.copy(lastToast = "This tender has already closed.")
+            }
+            if (bidAmount >= target.currentBid) {
+                return@update s.copy(lastToast = "Reverse auction: bid must be lower than $${formatCompact(target.currentBid)}.")
+            }
+            val minFloor = target.startingBid * 0.55
+            if (bidAmount < minFloor) {
+                return@update s.copy(lastToast = "Bid below operating floor ($${formatCompact(minFloor)}).")
+            }
+            val entry = BidHistoryItem(
+                bidderId = "player",
+                bidderName = s.companyName.ifBlank { "Your Company" },
+                amount = bidAmount,
+                timeEpochMs = nowMs,
+            )
+            val updatedAuctions = s.activeAuctions.map { a ->
+                if (a.id == auctionId) {
+                    a.copy(
+                        currentBid = bidAmount,
+                        currentWinnerId = "player",
+                        currentWinnerName = s.companyName.ifBlank { "Your Company" },
+                        bidHistory = (listOf(entry) + a.bidHistory).take(10),
+                    )
+                } else a
+            }
+            val updated = s.copy(
+                activeAuctions = updatedAuctions,
+                lastToast = "Placed leading bid $${formatCompact(bidAmount)} on ${target.originCode} → ${target.destCode}",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
     fun restDriver(unitId: String) {
         _uiState.update { s ->
             val unit = s.fleet.firstOrNull { it.id == unitId } ?: return@update s
-            if (unit.status != UnitStatus.IDLE) return@update s
+            if (unit.status != UnitStatus.IDLE &&
+                unit.status != UnitStatus.EN_ROUTE &&
+                unit.status != UnitStatus.DELAYED
+            ) return@update s
+            val isEnRoute = unit.assignment != null
+            val restHours = if (isEnRoute) 3.5 else 2.0
             val updatedFleet = s.fleet.map {
-                if (it.id == unitId) it.copy(status = UnitStatus.RESTING, statusTimerHours = 2.0) else it
+                if (it.id == unitId) {
+                    it.copy(
+                        status = UnitStatus.RESTING,
+                        operationalState = OperationalState.RESTING,
+                        currentSpeedKmh = 0.0,
+                        targetSpeedKmh = 0.0,
+                        engineRunning = false,
+                        statusTimerHours = restHours,
+                    )
+                } else {
+                    it
+                }
             }
             val updated = s.copy(
                 fleet = updatedFleet,
-                lastToast = "${unit.driverName} is resting before the next trip.",
+                lastToast = if (isEnRoute) {
+                    "${unit.driverName} pulled over for a ${restHours}h rest stop."
+                } else {
+                    "${unit.driverName} is resting before the next trip."
+                },
             )
             saveStore.save(updated)
             updated
@@ -1868,6 +2287,242 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 ) + s.events).take(20),
                 sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
                 lastToast = "Opened the ${hub.name} hub!",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun buyHubFuel(hub: Hub, liters: Double) {
+        _uiState.update { s ->
+            if (hub.code !in s.unlockedHubCodes) return@update s
+            val capacity = s.hubFuelCapacityOf(hub.code)
+            val current = s.hubFuelStoredOf(hub.code)
+            val pendingForHub = s.pendingFuelOrders.filter { it.hubCode == hub.code }.sumOf { it.liters }
+            val space = (capacity - current - pendingForHub).coerceAtLeast(0.0)
+            val addLiters = liters.coerceAtMost(space)
+            if (addLiters <= 1.0) {
+                return@update s.copy(
+                    lastToast = if (pendingForHub > 0.0) {
+                        "${hub.code} has ${pendingForHub.toInt()}L fuel tanker already en route."
+                    } else {
+                        "${hub.code} fuel storage tank is already full."
+                    },
+                )
+            }
+            val cityPrice = dynamicCityFuelPrice(hub, s.gameDay, s.dieselPrice)
+            val discountPct = fuelBulkDiscountPct(addLiters)
+            val cost = addLiters * cityPrice * (1.0 - discountPct / 100.0)
+            if (s.cash < cost) {
+                return@update s.copy(
+                    sfxEvent = GameSfx.REACTION_ALERT to System.nanoTime(),
+                    lastToast = "Need $${formatCompact(cost)} to order ${addLiters.toInt()}L fuel.",
+                )
+            }
+            // Realistic tanker transit delay: 25s base + 1s per 1,000L ordered
+            val delaySec = 25L + (addLiters / 1_000.0).toLong().coerceIn(5L, 60L)
+            val order = PendingFuelOrder(
+                id = "fuel_${hub.code}_${System.currentTimeMillis()}",
+                hubCode = hub.code,
+                liters = addLiters,
+                costPaid = cost,
+                discountPct = discountPct,
+                arrivalEpochMs = System.currentTimeMillis() + delaySec * 1_000L,
+            )
+            val updated = s.copy(
+                cash = s.cash - cost,
+                totalFuelExpense = s.totalFuelExpense + cost,
+                pendingFuelOrders = s.pendingFuelOrders + order,
+                sfxEvent = GameSfx.CASH_EARNED to System.nanoTime(),
+                lastToast = "Ordered ${addLiters.toInt()}L tanker for ${hub.code} (-$discountPct% bulk) • ETA ${delaySec}s.",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun roadsideRefuelUnit(unitId: String) {
+        _uiState.update { s ->
+            val unit = s.fleet.find { it.id == unitId } ?: return@update s
+            val (liters, cost) = DotAndRoadsideSystem.estimateRoadsideRefuelCost(
+                unit = unit,
+                dieselPrice = s.dieselPrice,
+                jetFuelPrice = s.jetFuelPrice,
+            )
+            if (liters <= 5.0) {
+                return@update s.copy(lastToast = "${unit.callsign} tank is already sufficiently full.")
+            }
+            if (s.cash < cost) {
+                return@update s.copy(
+                    sfxEvent = GameSfx.REACTION_ALERT to System.nanoTime(),
+                    lastToast = "Need $${formatCompact(cost)} for emergency roadside refuel.",
+                )
+            }
+            val updatedFleet = s.fleet.map {
+                if (it.id == unitId) {
+                    val resume = it.assignment != null && it.fuelPct <= 1.0 && it.status == UnitStatus.BROKEN_DOWN
+                    it.copy(
+                        fuelPct = 85.0,
+                        status = if (resume) UnitStatus.EN_ROUTE else it.status,
+                        operationalState = if (resume) OperationalState.DEPARTING else it.operationalState,
+                        engineRunning = if (resume) true else it.engineRunning,
+                    )
+                } else it
+            }
+            val updated = s.copy(
+                cash = s.cash - cost,
+                totalFuelExpense = s.totalFuelExpense + cost,
+                fleet = updatedFleet,
+                events = (listOf(
+                    GameEvent(
+                        id = eventIdCounter++,
+                        day = s.gameDay,
+                        hour = s.gameHourFloat.toInt(),
+                        title = "Roadside Refuel: ${unit.callsign}",
+                        detail = "+${liters.toInt()}L emergency delivery (-$${formatCompact(cost)}, +35% markup)",
+                        severity = EventSeverity.INFO,
+                    ),
+                ) + s.events).take(20),
+                sfxEvent = GameSfx.CASH_EARNED to System.nanoTime(),
+                lastToast = "${unit.callsign} refueled to 85% via roadside tanker ($${formatCompact(cost)}).",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    /**
+     * Government Regulatory Depot actions: vehicle registration, plate issuance,
+     * operating permits, and border customs pre-clearance.
+     */
+    fun registerVehicleGov(unitId: String, customPlate: String? = null) {
+        _uiState.update { s ->
+            val unit = s.fleet.firstOrNull { it.id == unitId } ?: return@update s
+            val fee = if (unit.isGovRegistered) 150.0 else 450.0
+            if (s.cash < fee) {
+                return@update s.copy(lastToast = "Need $${formatCompact(fee)} for DMV registration.")
+            }
+            val cleanedPlate = customPlate
+                ?.trim()
+                ?.uppercase(java.util.Locale.US)
+                ?.filter { it.isLetterOrDigit() || it == '-' || it == ' ' }
+                ?.take(12)
+                ?.ifBlank { unit.displayPlate }
+                ?: unit.displayPlate
+            val updatedFleet = s.fleet.map { u ->
+                if (u.id == unitId) u.copy(isGovRegistered = true, plateNumber = cleanedPlate) else u
+            }
+            val ev = GameEvent(
+                id = System.currentTimeMillis() + s.events.size,
+                day = s.gameDay,
+                hour = s.gameHourFloat.toInt(),
+                title = "Vehicle Registered",
+                detail = "${unit.callsign} issued official plate $cleanedPlate (-$${formatCompact(fee)})",
+                severity = EventSeverity.SUCCESS,
+            )
+            val updated = s.copy(
+                cash = s.cash - fee,
+                fleet = updatedFleet,
+                events = (listOf(ev) + s.events).take(40),
+                lastToast = "${unit.callsign} registered with plate $cleanedPlate.",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun toggleOperatingPermit(permitId: String, title: String, cost: Double) {
+        _uiState.update { s ->
+            if (permitId in s.activePermits) {
+                return@update s.copy(lastToast = "$title is already active.")
+            }
+            if (s.cash < cost) {
+                return@update s.copy(lastToast = "Need $${formatCompact(cost)} to issue $title.")
+            }
+            val ev = GameEvent(
+                id = System.currentTimeMillis() + s.events.size,
+                day = s.gameDay,
+                hour = s.gameHourFloat.toInt(),
+                title = "Permit Issued: $title",
+                detail = "Active government operating authority (-$${formatCompact(cost)})",
+                severity = EventSeverity.SUCCESS,
+            )
+            val updated = s.copy(
+                cash = s.cash - cost,
+                activePermits = s.activePermits + permitId,
+                events = (listOf(ev) + s.events).take(40),
+                lastToast = "$title approved and active.",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun enableBorderPreClearance() {
+        _uiState.update { s ->
+            if (s.borderPreClearanceEnabled) {
+                return@update s.copy(lastToast = "Border Pre-Clearance is already active.")
+            }
+            val cost = 4_500.0
+            if (s.cash < cost) {
+                return@update s.copy(lastToast = "Need $${formatCompact(cost)} for Customs Fast-Lane.")
+            }
+            val ev = GameEvent(
+                id = System.currentTimeMillis() + s.events.size,
+                day = s.gameDay,
+                hour = s.gameHourFloat.toInt(),
+                title = "Customs Fast-Lane Active",
+                detail = "Border Pre-Clearance enabled across fleet (-$${formatCompact(cost)})",
+                severity = EventSeverity.SUCCESS,
+            )
+            val updated = s.copy(
+                cash = s.cash - cost,
+                borderPreClearanceEnabled = true,
+                events = (listOf(ev) + s.events).take(40),
+                lastToast = "Border Pre-Clearance enabled.",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun buildHubChargingStation(hub: Hub) {
+        _uiState.update { s ->
+            if (hub.code !in s.unlockedHubCodes) return@update s
+            if (s.hasChargingStation(hub.code)) {
+                return@update s.copy(lastToast = "${hub.code} already has an EV Charging Station.")
+            }
+            val reqCompanyLv = 6
+            val reqHubLv = 3
+            val buildCost = 285_000.0
+            if (s.reputationLevel < reqCompanyLv || s.hubLevelOf(hub.code) < reqHubLv) {
+                return@update s.copy(
+                    sfxEvent = GameSfx.REACTION_ALERT to System.nanoTime(),
+                    lastToast = "Requires Company Lv $reqCompanyLv & Hub Lv $reqHubLv to build.",
+                )
+            }
+            if (s.cash < buildCost) {
+                return@update s.copy(
+                    sfxEvent = GameSfx.REACTION_ALERT to System.nanoTime(),
+                    lastToast = "Need $${formatCompact(buildCost)} to build EV Charging Station.",
+                )
+            }
+            val updated = s.copy(
+                cash = s.cash - buildCost,
+                hubChargingStations = s.hubChargingStations + hub.code,
+                reputationXp = s.reputationXp + 250,
+                events = (listOf(
+                    GameEvent(
+                        id = eventIdCounter++,
+                        day = s.gameDay,
+                        hour = s.gameHourFloat.toInt(),
+                        title = "EV Charging Station Built: ${hub.code}",
+                        detail = "High-voltage megawatt bays online at ${hub.name}.",
+                        severity = EventSeverity.SUCCESS,
+                    ),
+                ) + s.events).take(20),
+                sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
+                lastToast = "EV Charging Station built at ${hub.name}!",
             )
             saveStore.save(updated)
             updated

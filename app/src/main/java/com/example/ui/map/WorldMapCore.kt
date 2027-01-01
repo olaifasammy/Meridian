@@ -41,14 +41,15 @@ enum class FlatMapStyle(val key: String, val label: String) {
 }
 
 const val GLOBE_MIN_ZOOM = 0.60
-const val GLOBE_MAX_ZOOM = 9.0
+const val GLOBE_MAX_ZOOM = 3.20
+const val GLOBE_TO_FLAT_ZOOM = 1.95
 const val GLOBE_OVERVIEW_ZOOM = 0.90
-const val GLOBE_HQ_ZOOM = 3.2
+const val GLOBE_HQ_ZOOM = 2.4
 
 const val FLAT_MIN_ZOOM = 0.90
-const val FLAT_MAX_ZOOM = 64.0
-const val FLAT_OVERVIEW_ZOOM = 1.05
-const val FLAT_HQ_ZOOM = 9.0
+const val FLAT_MAX_ZOOM = 96.0
+const val FLAT_OVERVIEW_ZOOM = 1.10
+const val FLAT_HQ_ZOOM = 16.0
 
 /**
  * Unified camera controller shared seamlessly between the GPU 3D Globe and the 2D Flat World Map.
@@ -226,6 +227,83 @@ object EarthTextureCache {
 }
 
 /**
+ * Loads bundled real-world 110m country boundary polylines (lon/lat pairs)
+ * so both the 3D globe and flat Trucks Manager map draw crisp international borders offline.
+ */
+object CountryBorderRepository {
+    @Volatile
+    private var cachedArcs: List<FloatArray>? = null
+
+    fun getBorderArcsSync(): List<FloatArray> = cachedArcs ?: emptyList()
+
+    suspend fun getBorderArcs(context: Context): List<FloatArray> {
+        cachedArcs?.let { return it }
+        return withContext(Dispatchers.IO) {
+            cachedArcs?.let { return@withContext it }
+            val parsed = runCatching {
+                val raw = context.assets.open("country_borders.json").bufferedReader().use { it.readText() }
+                val outer = org.json.JSONArray(raw)
+                buildList<FloatArray>(outer.length()) {
+                    for (i in 0 until outer.length()) {
+                        val arr = outer.getJSONArray(i)
+                        val pts = FloatArray(arr.length())
+                        for (j in 0 until arr.length()) {
+                            pts[j] = arr.getDouble(j).toFloat()
+                        }
+                        add(pts)
+                    }
+                }
+            }.getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) cachedArcs = parsed
+            parsed
+        }
+    }
+
+    /**
+     * Bakes crisp international country boundary lines directly into the Earth equirectangular
+     * texture bitmap so they are physically locked to the 3D globe surface with zero drift or lag.
+     */
+    fun bakeBordersOntoBitmap(base: Bitmap, arcs: List<FloatArray>): Bitmap {
+        val copy = base.copy(Bitmap.Config.ARGB_8888, true) ?: return base
+        val w = copy.width.toFloat()
+        val h = copy.height.toFloat()
+        val canvas = android.graphics.Canvas(copy)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            color = android.graphics.Color.argb(145, 165, 218, 255)
+            strokeWidth = (w / 1024f).coerceIn(1.1f, 2.2f)
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        val path = android.graphics.Path()
+        for (arc in arcs) {
+            var pen = false
+            var prevX = 0f
+            var i = 0
+            while (i + 1 < arc.size) {
+                val lon = arc[i].toDouble()
+                val lat = arc[i + 1].toDouble()
+                val x = (((lon + 180.0) / 360.0) * w).toFloat()
+                val y = (((90.0 - lat) / 180.0) * h).toFloat()
+                if (pen && kotlin.math.abs(x - prevX) > w * 0.45f) {
+                    pen = false
+                }
+                prevX = x
+                if (!pen) {
+                    path.moveTo(x, y)
+                    pen = true
+                } else {
+                    path.lineTo(x, y)
+                }
+                i += 2
+            }
+        }
+        canvas.drawPath(path, paint)
+        return copy
+    }
+}
+
+/**
  * Lightweight screen-space bounding-box collision registry so city/hub labels
  * never overlap or overcrowd the globe or flat map at any zoom level.
  */
@@ -357,19 +435,21 @@ fun DrawScope.drawVehicleMarker(
 ) {
     val s = (if (isSelected) 1.25f else 1.0f) * scale
 
-    // Outer halo beacon
-    drawCircle(
-        color = accent.copy(alpha = if (isSelected) 0.34f else 0.22f),
-        radius = (if (isSelected) 19f else 13f) * s,
-        center = center,
-    )
-    if (isSelected) {
+    // Outer halo beacon (omitted for ROAD so miniature 3D trucks sit cleanly on the highway)
+    if (mode != TransportMode.ROAD) {
         drawCircle(
-            color = accent,
-            radius = 16f * s,
+            color = accent.copy(alpha = if (isSelected) 0.34f else 0.22f),
+            radius = (if (isSelected) 19f else 13f) * s,
             center = center,
-            style = Stroke(width = 1.8f * scale),
         )
+        if (isSelected) {
+            drawCircle(
+                color = accent,
+                radius = 16f * s,
+                center = center,
+                style = Stroke(width = 1.8f * scale),
+            )
+        }
     }
 
     rotate(degrees = bearingDeg, pivot = center) {
@@ -405,13 +485,76 @@ fun DrawScope.drawVehicleMarker(
                 lineTo(center.x - 4.4f * s, center.y - 3.5f * s)
                 close()
             }
-            TransportMode.ROAD -> Path().apply {
-                // Sharp navigation arrow / highway rig chevron pointing UP (0°)
-                moveTo(center.x, center.y - 9.5f * s)
-                lineTo(center.x + 6.8f * s, center.y + 6.8f * s)
-                lineTo(center.x, center.y + 3.2f * s)
-                lineTo(center.x - 6.8f * s, center.y + 6.8f * s)
-                close()
+            TransportMode.ROAD -> {
+                // Crisp miniature 3D-shaded semi-truck (top-down isometric drop shadow, cargo trailer, fifth wheel, tractor cab, windshield, headlights & wheels)
+                val tw = 3.8f * s
+                val thRear = 9.5f * s
+                val thFront = -9.5f * s
+
+                // Soft 3D ground drop shadow offset slightly right/down
+                drawRoundRect(
+                    color = Color(0xAA000000),
+                    topLeft = Offset(center.x - tw + 1.4f * s, center.y - 8.5f * s + 1.8f * s),
+                    size = androidx.compose.ui.geometry.Size(tw * 2f, 18.8f * s),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.8f * s, 1.8f * s),
+                )
+
+                // Dark tires (trailer tandems + drive axles + steer axle)
+                val wheelColor = Color(0xFF0A0E15)
+                for (wy in listOf(-6.8f, -1.2f, 2.0f, 5.2f, 7.6f)) {
+                    drawRect(wheelColor, Offset(center.x - tw - 0.9f * s, center.y + wy * s), androidx.compose.ui.geometry.Size(1.2f * s, 2.2f * s))
+                    drawRect(wheelColor, Offset(center.x + tw - 0.3f * s, center.y + wy * s), androidx.compose.ui.geometry.Size(1.2f * s, 2.2f * s))
+                }
+
+                // Cargo Trailer body (3D bevel: dark side skirt + bright roof panel)
+                drawRoundRect(
+                    color = Color(0xFF9FB0C4),
+                    topLeft = Offset(center.x - tw, center.y - 1.8f * s),
+                    size = androidx.compose.ui.geometry.Size(tw * 2f, thRear + 1.8f * s),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.2f * s, 1.2f * s),
+                )
+                drawRoundRect(
+                    color = Color(0xFFF1F5F9),
+                    topLeft = Offset(center.x - tw + 0.9f * s, center.y - 1.2f * s),
+                    size = androidx.compose.ui.geometry.Size(tw * 2f - 1.8f * s, thRear + 0.4f * s),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(0.8f * s, 0.8f * s),
+                )
+                // Subtle roof ribs for 3D realism
+                drawLine(Color(0xFFD1DAE5), Offset(center.x - tw + 1.2f * s, center.y + 2.2f * s), Offset(center.x + tw - 1.2f * s, center.y + 2.2f * s), strokeWidth = 0.7f * s)
+                drawLine(Color(0xFFD1DAE5), Offset(center.x - tw + 1.2f * s, center.y + 5.6f * s), Offset(center.x + tw - 1.2f * s, center.y + 5.6f * s), strokeWidth = 0.7f * s)
+
+                // Dark fifth-wheel chassis gap between cab and trailer
+                drawRect(
+                    color = Color(0xFF151C26),
+                    topLeft = Offset(center.x - tw * 0.72f, center.y - 3.6f * s),
+                    size = androidx.compose.ui.geometry.Size(tw * 1.44f, 2.0f * s),
+                )
+
+                // Tractor Cab (painted with unit/mode accent + 3D roof highlight)
+                drawRoundRect(
+                    color = accent,
+                    topLeft = Offset(center.x - tw + 0.2f * s, center.y + thFront),
+                    size = androidx.compose.ui.geometry.Size(tw * 2f - 0.4f * s, 6.4f * s),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.9f * s, 1.9f * s),
+                )
+                // Cab windshield
+                drawRoundRect(
+                    color = Color(0xFF0E2238),
+                    topLeft = Offset(center.x - tw + 1.0f * s, center.y - 7.6f * s),
+                    size = androidx.compose.ui.geometry.Size(tw * 2f - 2.0f * s, 1.8f * s),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(0.6f * s, 0.6f * s),
+                )
+                // Cab roof highlight
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.28f),
+                    topLeft = Offset(center.x - tw + 1.2f * s, center.y - 5.4f * s),
+                    size = androidx.compose.ui.geometry.Size(tw * 2f - 2.4f * s, 1.9f * s),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(0.5f * s, 0.5f * s),
+                )
+                // Twin warm LED headlights projecting forward
+                drawCircle(Color(0xFFFFF7C2), radius = 0.95f * s, center = Offset(center.x - 2.1f * s, center.y + thFront + 0.6f * s))
+                drawCircle(Color(0xFFFFF7C2), radius = 0.95f * s, center = Offset(center.x + 2.1f * s, center.y + thFront + 0.6f * s))
+                return
             }
         }
         drawPath(path = path, color = Color(0xFF040A14), style = Stroke(width = 3.2f * s))

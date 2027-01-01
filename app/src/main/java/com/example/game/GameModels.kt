@@ -12,8 +12,8 @@ import com.example.ui.theme.SignalEmerald
 
 enum class GameTab(val label: String) {
     MAP("Map"),
-    CONTRACTS("Loads"),
-    FLEET("Fleet"),
+    CONTRACTS("Jobs"),
+    FLEET("HQ"),
     HUBS("Hubs"),
     FINANCE("Ledger"),
 }
@@ -447,6 +447,14 @@ data class FleetUnit(
     val driverFatiguePct: Double = 10.0,
     val status: UnitStatus = UnitStatus.IDLE,
     val statusTimerHours: Double = 0.0,
+    val operationalState: OperationalState = OperationalState.STATIONED,
+    val currentSpeedKmh: Double = 0.0,
+    val targetSpeedKmh: Double = 0.0,
+    val fuelPct: Double = 100.0,
+    val engineRunning: Boolean = false,
+    val phaseTimerHours: Double = 0.0,
+    val drivingHoursSinceRest: Double = 0.0,
+    val dotViolationsCount: Int = 0,
     val assignment: ActiveAssignment? = null,
     val lifetimeProfit: Double = 0.0,
     val deliveriesCompleted: Int = 0,
@@ -482,13 +490,36 @@ data class FleetUnit(
         get() = if (purchasePrice > 0.0) purchasePrice
         else WorldCatalog.templates.firstOrNull { it.modelId == templateId }?.purchasePrice ?: 68_000.0
     val wearPct: Double get() = (100.0 - conditionPct).coerceIn(0.0, 100.0)
+    val effectiveOperationalState: OperationalState
+        get() = when {
+            status == UnitStatus.BROKEN_DOWN -> OperationalState.BREAKDOWN
+            status == UnitStatus.MAINTENANCE -> OperationalState.REPAIRING
+            status == UnitStatus.RESTING -> if (operationalState == OperationalState.CHARGING) OperationalState.CHARGING else OperationalState.RESTING
+            status == UnitStatus.IDLE -> when (operationalState) {
+                OperationalState.OFFLOADING,
+                OperationalState.REFUELING,
+                OperationalState.CHARGING,
+                OperationalState.RESTING,
+                OperationalState.STATIONED,
+                -> operationalState
+                else -> OperationalState.STATIONED
+            }
+            status == UnitStatus.DELAYED -> OperationalState.DELAYED
+            else -> operationalState
+        }
+    val isLiveMoving: Boolean
+        get() = effectiveOperationalState.isMoving && currentSpeedKmh > 0.5
+    val speedTrendSymbol: String
+        get() = VehicleTelemetryPhysics.speedTrendLabel(currentSpeedKmh, targetSpeedKmh)
     val utilizationPct: Int
-        get() = when (status) {
-            UnitStatus.EN_ROUTE -> 92
-            UnitStatus.DELAYED -> 74
-            UnitStatus.MAINTENANCE, UnitStatus.RESTING -> 35
-            UnitStatus.BROKEN_DOWN -> 12
-            UnitStatus.IDLE -> 0
+        get() = when (effectiveOperationalState) {
+            OperationalState.CRUISING, OperationalState.EN_ROUTE, OperationalState.OVERSPEEDING -> 94
+            OperationalState.DEPARTING, OperationalState.APPROACHING -> 82
+            OperationalState.LOADING, OperationalState.OFFLOADING, OperationalState.STARTING_ENGINE -> 65
+            OperationalState.DELAYED, OperationalState.CRAWLING -> 70
+            OperationalState.REPAIRING, OperationalState.RESTING, OperationalState.REFUELING, OperationalState.CHARGING -> 35
+            OperationalState.BREAKDOWN -> 12
+            OperationalState.STATIONED -> 0
         }
     val resaleValue: Double
         get() = effectivePurchasePrice * (0.42 + 0.36 * (conditionPct / 100.0))
@@ -565,6 +596,36 @@ data class OwnedTrailer(
 }
 
 @Immutable
+data class PendingFuelOrder(
+    val id: String,
+    val hubCode: String,
+    val liters: Double,
+    val costPaid: Double,
+    val discountPct: Int,
+    val arrivalEpochMs: Long,
+)
+
+/**
+ * Computes a realistic dynamic city diesel price using a regional multiplier and daily market wave.
+ */
+fun dynamicCityFuelPrice(hub: Hub, gameDay: Int, baseDieselPrice: Double): Double {
+    val codeHash = (hub.code.hashCode() and 0x7FFF)
+    val regionalOffset = ((codeHash % 29) - 14) * 0.014 // -19.6% .. +19.6%
+    val dailyWave = kotlin.math.sin((gameDay * 0.65) + (codeHash % 17) * 0.41) * 0.09 // +/- 9%
+    return (baseDieselPrice * (1.0 + regionalOffset + dailyWave)).coerceIn(0.95, 3.20)
+}
+
+/**
+ * Returns bulk fuel purchase discount fraction based on liters ordered.
+ */
+fun fuelBulkDiscountPct(liters: Double): Int = when {
+    liters >= 25_000.0 -> 12
+    liters >= 15_000.0 -> 9
+    liters >= 5_000.0 -> 5
+    else -> 0
+}
+
+@Immutable
 data class MeridianUiState(
     val companyName: String = "Meridian Europe",
     val companyLogoIndex: Int = 0,
@@ -596,6 +657,11 @@ data class MeridianUiState(
     val onTimeDeliveries: Int = 0,
     val unlockedHubCodes: Set<String> = setOf("WAW"),
     val hubLevels: Map<String, Int> = emptyMap(),
+    val hubFuelStorageLiters: Map<String, Double> = emptyMap(),
+    val pendingFuelOrders: List<PendingFuelOrder> = emptyList(),
+    val hubChargingStations: Set<String> = emptySet(),
+    val activePermits: Set<String> = emptySet(),
+    val borderPreClearanceEnabled: Boolean = false,
     val openedRoutes: List<OpenedRoute> = emptyList(),
     val showSetupWizard: Boolean = false,
     val wizardCompleted: Boolean = false,
@@ -604,6 +670,8 @@ data class MeridianUiState(
     val fleet: List<FleetUnit> = emptyList(),
     val trailers: List<OwnedTrailer> = emptyList(),
     val contracts: List<ContractOffer> = emptyList(),
+    val activeAuctions: List<JobAuction> = emptyList(),
+    val bidWinsCount: Int = 0,
     val storms: List<WeatherStorm> = emptyList(),
     val events: List<GameEvent> = emptyList(),
     val floatingPayouts: List<FloatingPayout> = emptyList(),
@@ -623,6 +691,9 @@ data class MeridianUiState(
     val lastToast: String? = null,
 ) {
     fun hubLevelOf(code: String): Int = hubLevels[code] ?: 1
+    fun hubFuelCapacityOf(code: String): Double = 25_000.0 + (hubLevelOf(code) - 1) * 18_000.0
+    fun hubFuelStoredOf(code: String): Double = hubFuelStorageLiters[code] ?: 18_000.0
+    fun hasChargingStation(code: String): Boolean = code in hubChargingStations
     val reputationLevel: Int get() = 1 + (reputationXp / 400)
     val reputationProgress: Float get() = (reputationXp % 400) / 400f
     val onTimeRatePct: Int
