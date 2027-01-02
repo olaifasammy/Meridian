@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -113,6 +112,7 @@ import com.example.ui.components.GameSteelButton
 import com.example.ui.components.ManufacturerLogoBadge
 import com.example.ui.components.MeridianAsyncImage
 import com.example.ui.components.PlateStampDialog
+import com.example.ui.components.RadialArcGauge
 import com.example.ui.components.ShowroomAbyss
 import com.example.ui.components.ShowroomHairline
 import com.example.ui.components.ShowroomHairlineStrong
@@ -317,11 +317,15 @@ fun FleetScreen(
                 divisionFleet = divisionFleet,
                 onBack = { view = GarageView.HUB },
                 onCheckA = { id ->
-                    divisionFleet.firstOrNull { it.id == id }?.let { pendingCheckA = it }
+                    uiState.fleet.firstOrNull { it.id == id }?.let { pendingCheckA = it }
                 },
                 onRequestCheckD = { showCheckDConfirm = it },
                 onRepairFallback = { id ->
-                    divisionFleet.firstOrNull { it.id == id }?.let { pendingRepair = it }
+                    uiState.fleet.firstOrNull { it.id == id }?.let { pendingRepair = it }
+                },
+                onInspectUnit = { id ->
+                    selectedUnitId = id
+                    view = GarageView.DETAILS
                 },
             )
 
@@ -354,41 +358,12 @@ fun FleetScreen(
             )
 
             GarageView.HUBS_MARKET -> Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF060B14))
-                        .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = { view = GarageView.TERMINALS_HUBS },
-                        modifier = Modifier.testTag("hubs_market_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to Terminals & Hubs",
-                            tint = InkWhite,
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Hubs & Route Network",
-                            fontFamily = SpaceGroteskFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = InkWhite,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${uiState.unlockedHubCodes.size} OWNED HUBS • ${uiState.openedRoutes.size} ROUTES OPEN",
-                            style = MonoSmall.copy(color = activeDiv.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                        )
-                    }
-                }
-                HorizontalDivider(color = activeDiv.accent.copy(alpha = 0.25f))
+                HqSubHeader(
+                    title = "Hubs & Route Network",
+                    subtitle = "${uiState.unlockedHubCodes.size} OWNED HUBS • ${uiState.openedRoutes.size} ROUTES OPEN",
+                    accent = activeDiv.accent,
+                    onBack = { view = GarageView.TERMINALS_HUBS },
+                )
                 HubsScreen(
                     uiState = uiState,
                     onUnlockHub = onUnlockHub,
@@ -1711,6 +1686,13 @@ private fun GarageUnitDetails(
     }
 }
 
+private enum class MaintenanceFilter(val label: String) {
+    ALL("ALL"),
+    DUE("NEEDS SERVICE"),
+    BROKEN("BREAKDOWN"),
+    HEALTHY("HEALTHY"),
+}
+
 @Composable
 private fun GarageMaintenanceBook(
     uiState: MeridianUiState,
@@ -1719,100 +1701,356 @@ private fun GarageMaintenanceBook(
     onCheckA: (String) -> Unit,
     onRequestCheckD: (FleetUnit) -> Unit,
     onRepairFallback: (String) -> Unit,
+    onInspectUnit: (String) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF0A1629))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = InkWhite)
-            }
-            Text(
-                text = "MAINTENANCE BOOK",
-                fontFamily = SpaceGroteskFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-                letterSpacing = 1.sp,
-                color = InkWhite,
-            )
-            Text("${uiState.gold} G", style = MonoSmall.copy(color = Color(0xFFFFDF7A), fontWeight = FontWeight.Bold), modifier = Modifier.padding(end = 12.dp))
-        }
-        Box(Modifier.fillMaxWidth().height(2.dp).background(SignalEmerald))
+    val baseFleet = divisionFleet.ifEmpty { uiState.fleet }
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf(MaintenanceFilter.ALL) }
 
-        val maintenanceTemplatesById = remember { WorldCatalog.templates.associateBy { it.modelId } }
+    val brokenCount = baseFleet.count { it.status == UnitStatus.BROKEN_DOWN }
+    val dueCount = baseFleet.count { it.conditionPct < 80.0 && it.status != UnitStatus.BROKEN_DOWN }
+    val healthyCount = baseFleet.count { it.conditionPct >= 80.0 && it.status != UnitStatus.BROKEN_DOWN }
+    val avgCondition = if (baseFleet.isEmpty()) 100.0 else baseFleet.sumOf { it.conditionPct } / baseFleet.size
+
+    val filteredFleet = remember(baseFleet, searchQuery, selectedFilter) {
+        val q = searchQuery.trim().lowercase(Locale.US)
+        baseFleet.filter { unit ->
+            val matchesFilter = when (selectedFilter) {
+                MaintenanceFilter.ALL -> true
+                MaintenanceFilter.DUE -> unit.conditionPct < 80.0 || unit.status == UnitStatus.BROKEN_DOWN
+                MaintenanceFilter.BROKEN -> unit.status == UnitStatus.BROKEN_DOWN
+                MaintenanceFilter.HEALTHY -> unit.conditionPct >= 80.0 && unit.status != UnitStatus.BROKEN_DOWN
+            }
+            val matchesQuery = q.isEmpty() ||
+                unit.callsign.lowercase(Locale.US).contains(q) ||
+                unit.modelName.lowercase(Locale.US).contains(q) ||
+                unit.plateNumber.lowercase(Locale.US).contains(q) ||
+                unit.currentHubCode.lowercase(Locale.US).contains(q)
+            matchesFilter && matchesQuery
+        }.sortedWith(
+            compareByDescending<FleetUnit> { it.status == UnitStatus.BROKEN_DOWN }
+                .thenByDescending { it.wearPct },
+        )
+    }
+
+    val maintenanceTemplatesById = remember { WorldCatalog.templates.associateBy { it.modelId } }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .gameCockpitBackground(SignalEmerald),
+    ) {
+        HqSubHeader(
+            title = "Maintenance Hangar",
+            subtitle = "${uiState.activeDivision.label} WORKSHOP • ${baseFleet.size} FLEET UNITS",
+            accent = SignalEmerald,
+            onBack = onBack,
+            trailingBadge = {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1F190A))
+                        .border(1.dp, Color(0xFFFFDF7A).copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = "${uiState.gold} G",
+                        style = MonoSmall.copy(color = Color(0xFFFFDF7A), fontWeight = FontWeight.ExtraBold, fontSize = 11.sp),
+                    )
+                }
+            },
+        )
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            itemsIndexed(divisionFleet.ifEmpty { uiState.fleet }, key = { _, u -> u.id }) { _, unit ->
-                val wearColor = when {
-                    unit.wearPct < 18 -> SignalEmerald
-                    unit.wearPct < 45 -> HighwayAmber
+            item(key = "maint_overview") {
+                val healthColor = when {
+                    brokenCount > 0 -> CriticalCoral
+                    avgCondition >= 82.0 -> SignalEmerald
+                    avgCondition >= 65.0 -> HighwayAmber
                     else -> CriticalCoral
                 }
-                val unitTpl = maintenanceTemplatesById[unit.templateId]
-                val liveryColor = resolveLiveryAccent(unit.liveryIndex, unit.mode.accent)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF0D192E))
-                        .border(1.dp, wearColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                HqGlassCard(accent = healthColor.copy(alpha = 0.42f)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        RadialArcGauge(
+                            label = "FLEET COND",
+                            valueText = "${avgCondition.roundToInt()}%",
+                            fraction = (avgCondition / 100.0).toFloat(),
+                            color = healthColor,
+                            size = 76.dp,
+                        )
+                        Column(
                             modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            ManufacturerLogoBadge(
-                                manufacturerId = unitTpl?.manufacturerId,
-                                size = 26.dp,
-                                ringColor = liveryColor,
-                            )
-                            Column {
-                                Text("${unit.callsign} • ${unit.modelName}", fontFamily = SpaceGroteskFont, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = InkWhite)
-                                Text("Age ${String.format(Locale.US, "%.2f", unit.ageRating)}/5 • Incidents ${unit.incidentsCount}", style = MonoSmall.copy(color = InkSecondary, fontSize = 9.5.sp))
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "WORKSHOP READINESS",
+                                    style = MonoSmall.copy(color = healthColor, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+                                )
+                                Text(
+                                    text = when {
+                                        brokenCount > 0 -> "$brokenCount unit(s) broken down"
+                                        dueCount > 0 -> "$dueCount unit(s) due scheduled service"
+                                        else -> "All division units airworthy & road-ready"
+                                    },
+                                    fontFamily = SpaceGroteskFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = InkWhite,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                MiniHqMetric("DUE", "$dueCount", if (dueCount > 0) HighwayAmber else SignalEmerald, Modifier.weight(1f))
+                                MiniHqMetric("FAULT", "$brokenCount", if (brokenCount > 0) CriticalCoral else SignalEmerald, Modifier.weight(1f))
+                                MiniHqMetric("SPENT", "$${formatCompact(uiState.totalMaintenanceExpense)}", MaritimeCyan, Modifier.weight(1f))
                             }
                         }
-                        Text("WEAR ${String.format(Locale.US, "%.1f", unit.wearPct)}%", style = MonoMedium.copy(color = wearColor, fontWeight = FontWeight.Bold, fontSize = 12.sp))
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GameSteelButton(
-                            text = "Check A",
-                            accent = SignalEmerald,
-                            onClick = { onCheckA(unit.id) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        GameActionButton(
-                            text = "Check D",
-                            sublabel = "15 G / Cash",
-                            accent = Color(0xFFF5B82E),
-                            compact = true,
-                            onClick = { onRequestCheckD(unit) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (unit.status == UnitStatus.BROKEN_DOWN) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon(Icons.Rounded.Warning, contentDescription = null, tint = CriticalCoral, modifier = Modifier.size(14.dp))
-                            Text("Breakdown active — service immediately.", style = MonoSmall.copy(color = CriticalCoral, fontSize = 9.5.sp))
-                            Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { onRepairFallback(unit.id) }) {
-                                Text("FIX NOW", color = CriticalCoral, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            item(key = "maint_controls") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HqSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "Search callsign, model, or plate...",
+                        accent = SignalEmerald,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        MaintenanceFilter.entries.forEach { filter ->
+                            val count = when (filter) {
+                                MaintenanceFilter.ALL -> baseFleet.size
+                                MaintenanceFilter.DUE -> baseFleet.count { it.conditionPct < 80.0 || it.status == UnitStatus.BROKEN_DOWN }
+                                MaintenanceFilter.BROKEN -> brokenCount
+                                MaintenanceFilter.HEALTHY -> healthyCount
                             }
+                            val chipAccent = when (filter) {
+                                MaintenanceFilter.BROKEN -> CriticalCoral
+                                MaintenanceFilter.DUE -> HighwayAmber
+                                else -> SignalEmerald
+                            }
+                            HqFilterChip(
+                                label = "${filter.label} ($count)",
+                                selected = selectedFilter == filter,
+                                accent = chipAccent,
+                                onClick = { selectedFilter = filter },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (filteredFleet.isEmpty()) {
+                item(key = "maint_empty") {
+                    HqEmptyState(
+                        icon = Icons.Rounded.Build,
+                        title = "No matching units",
+                        body = "No vehicles match the active workshop filter or search query.",
+                        accent = SignalEmerald,
+                        actionLabel = if (searchQuery.isNotEmpty() || selectedFilter != MaintenanceFilter.ALL) "Clear Filters" else null,
+                        onAction = {
+                            searchQuery = ""
+                            selectedFilter = MaintenanceFilter.ALL
+                        },
+                    )
+                }
+            } else {
+                itemsIndexed(filteredFleet, key = { _, u -> u.id }) { _, unit ->
+                    val wearColor = when {
+                        unit.status == UnitStatus.BROKEN_DOWN -> CriticalCoral
+                        unit.wearPct < 18 -> SignalEmerald
+                        unit.wearPct < 45 -> HighwayAmber
+                        else -> CriticalCoral
+                    }
+                    val condColor = when {
+                        unit.conditionPct >= 80.0 -> SignalEmerald
+                        unit.conditionPct >= 55.0 -> HighwayAmber
+                        else -> CriticalCoral
+                    }
+                    val unitTpl = maintenanceTemplatesById[unit.templateId]
+                    val liveryColor = resolveLiveryAccent(unit.liveryIndex, unit.mode.accent)
+                    val checkACost = ((unit.wearPct * when (unit.mode) {
+                        TransportMode.ROAD -> 95.0
+                        TransportMode.SEA -> 310.0
+                        TransportMode.AIR -> 460.0
+                    }) + 450.0).roundToInt().toDouble()
+                    val checkDCashCost = (unit.effectivePurchasePrice * 0.095).roundToInt().toDouble()
+                    val repairCost = ((100.0 - unit.conditionPct) * when (unit.mode) {
+                        TransportMode.ROAD -> 85.0
+                        TransportMode.SEA -> 280.0
+                        TransportMode.AIR -> 420.0
+                    } + if (unit.status == UnitStatus.BROKEN_DOWN) 2200.0 else 400.0).roundToInt().toDouble()
+
+                    HqGlassCard(
+                        accent = wearColor.copy(alpha = if (unit.status == UnitStatus.BROKEN_DOWN) 0.7f else 0.35f),
+                        onClick = { onInspectUnit(unit.id) },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                ManufacturerLogoBadge(
+                                    manufacturerId = unitTpl?.manufacturerId,
+                                    size = 34.dp,
+                                    ringColor = liveryColor,
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = "${unit.callsign} • ${unit.modelName}",
+                                        fontFamily = SpaceGroteskFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = InkWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${unit.displayPlate} • ${unit.currentHubCode}",
+                                        style = MonoSmall.copy(color = InkSecondary, fontSize = 9.5.sp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(wearColor.copy(alpha = 0.16f))
+                                    .border(1.dp, wearColor.copy(alpha = 0.55f), RoundedCornerShape(7.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = unit.status.label,
+                                    style = MonoSmall.copy(color = wearColor, fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "CONDITION",
+                                style = MonoSmall.copy(color = InkMuted, fontSize = 8.5.sp, letterSpacing = 0.6.sp),
+                            )
+                            Text(
+                                text = "${unit.conditionPct.roundToInt()}%  •  WEAR ${String.format(Locale.US, "%.1f", unit.wearPct)}%",
+                                style = MonoSmall.copy(color = condColor, fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        HqMeterBar(fraction = (unit.conditionPct / 100.0).toFloat(), color = condColor)
+
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ShowroomAbyss)
+                                .border(0.5.dp, ShowroomHairline, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            MiniHqMetric(
+                                label = "AGE RATING",
+                                value = "${String.format(Locale.US, "%.2f", unit.ageRating)} / 5",
+                                color = if (unit.ageRating >= 3.5) HighwayAmber else InkWhite,
+                                modifier = Modifier.weight(1f),
+                            )
+                            MiniHqMetric(
+                                label = "ODOMETER",
+                                value = "${formatCompact(unit.odometerKm)} km",
+                                color = InkWhite,
+                                modifier = Modifier.weight(1f),
+                            )
+                            MiniHqMetric(
+                                label = "INCIDENTS",
+                                value = "${unit.incidentsCount}",
+                                color = if (unit.incidentsCount > 0) HighwayAmber else SignalEmerald,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        if (unit.status == UnitStatus.BROKEN_DOWN) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(CriticalCoral.copy(alpha = 0.14f))
+                                    .border(1.dp, CriticalCoral.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = CriticalCoral, modifier = Modifier.size(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Mechanical Breakdown",
+                                        fontFamily = SpaceGroteskFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = CriticalCoral,
+                                    )
+                                    Text(
+                                        text = "Dispatch roadside crew to restore 88% condition",
+                                        style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp),
+                                    )
+                                }
+                                GameSteelButton(
+                                    text = "FIX • $${formatCompact(repairCost)}",
+                                    accent = CriticalCoral,
+                                    onClick = { onRepairFallback(unit.id) },
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GameActionButton(
+                                text = "Check A",
+                                sublabel = if (unit.wearPct > 2.6 || unit.status == UnitStatus.BROKEN_DOWN) "$${formatCompact(checkACost)}" else "Optimal",
+                                accent = SignalEmerald,
+                                compact = true,
+                                enabled = unit.wearPct > 2.6 || unit.status == UnitStatus.BROKEN_DOWN,
+                                onClick = { onCheckA(unit.id) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            GameActionButton(
+                                text = "Check D Overhaul",
+                                sublabel = "15 G / $${formatCompact(checkDCashCost)}",
+                                accent = Color(0xFFF5B82E),
+                                compact = true,
+                                enabled = unit.wearPct >= 1.0 || unit.ageRating > 1.05 || unit.status == UnitStatus.BROKEN_DOWN,
+                                onClick = { onRequestCheckD(unit) },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                 }
