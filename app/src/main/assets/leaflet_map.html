@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>Meridian Dispatch Map</title>
+  <style>/*__LEAFLET_CSS__*/</style>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body, #map {
+      margin: 0;
+      padding: 0;
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      background: #0d1b2a;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    .leaflet-container { background: #0d1b2a; }
+    .leaflet-tile-pane { transition: opacity 0.2s ease; }
+    .leaflet-control-attribution {
+      font-size: 7px !important;
+      background: rgba(10, 18, 30, 0.72) !important;
+      color: #64748b !important;
+      padding: 1px 4px !important;
+    }
+    .leaflet-control-attribution a { color: #94a3b8 !important; }
+    /* Clean Truck Manager-style hub badges */
+    .hub-label {
+      background: rgba(10, 18, 30, 0.88);
+      color: #e2e8f0;
+      border: 1px solid rgba(100, 116, 139, 0.55);
+      border-radius: 3px;
+      padding: 1px 4px;
+      font-size: 8.5px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+      white-space: nowrap;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+      pointer-events: none;
+    }
+    .hub-label.owned {
+      background: rgba(6, 36, 28, 0.92);
+      border-color: rgba(16, 185, 129, 0.85);
+      color: #a7f3d0;
+    }
+    .hub-label.hq {
+      background: rgba(45, 28, 6, 0.94);
+      border-color: rgba(245, 158, 11, 0.95);
+      color: #fde68a;
+    }
+    .truck-marker-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .truck-svg {
+      filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.82));
+    }
+    .map-toolbar {
+      position: fixed;
+      bottom: 86px;
+      left: 10px;
+      z-index: 1000;
+      display: flex;
+      gap: 5px;
+      align-items: center;
+    }
+    .tile-btn {
+      background: rgba(11, 22, 38, 0.92);
+      color: #cbd5e1;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 7px;
+      padding: 6px 9px;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.45px;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+    .tile-btn.active {
+      background: rgba(16, 185, 129, 0.28);
+      color: #34d399;
+      border-color: #10b981;
+    }
+    .tile-btn.globe {
+      background: rgba(14, 116, 144, 0.36);
+      color: #38bdf8;
+      border-color: rgba(56, 189, 248, 0.7);
+    }
+    .status-pill {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 1000;
+      background: rgba(11, 22, 38, 0.82);
+      color: #94a3b8;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-size: 8.5px;
+      font-weight: 600;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div class="status-pill" id="statusPill">Offline vector base</div>
+  <div class="map-toolbar">
+    <button class="tile-btn globe" onclick="goGlobe()">3D</button>
+    <button class="tile-btn active" id="btnDark" onclick="setLayer('dark')">DARK</button>
+    <button class="tile-btn" id="btnRoad" onclick="setLayer('road')">ROAD</button>
+    <button class="tile-btn" id="btnOsm" onclick="setLayer('osm')">OSM</button>
+    <button class="tile-btn" id="btnSat" onclick="setLayer('sat')">SAT</button>
+  </div>
+  <script>/*__LEAFLET_JS__*/</script>
+  <script>
+    const map = L.map('map', {
+      zoomControl: false,
+      worldCopyJump: true,
+      minZoom: 2,
+      maxZoom: 16,
+      preferCanvas: true
+    }).setView([48.5, 9.5], 5);
+
+    // Offline vector borders layer underneath tiles (never a stretched photo)
+    const borderPane = map.createPane('borderPane');
+    borderPane.style.zIndex = 180;
+    borderPane.style.pointerEvents = 'none';
+    const offlineBorders = L.layerGroup().addTo(map);
+    const borderData = /*__BORDERS_JSON__*/ [];
+    if (Array.isArray(borderData)) {
+      borderData.forEach(ring => {
+        if (Array.isArray(ring) && ring.length >= 2) {
+          L.polyline(ring.map(p => [p[1], p[0]]), {
+            pane: 'borderPane',
+            color: '#2c415a',
+            weight: 1.0,
+            opacity: 0.9,
+            interactive: false
+          }).addTo(offlineBorders);
+        }
+      });
+    }
+
+    // Truck Manager 2027-style clean custom tile layers
+    const layers = {
+      dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        subdomains: 'abcd',
+        maxZoom: 19,
+        crossOrigin: true,
+        attribution: '&copy; OSM &copy; CARTO'
+      }),
+      road: L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        subdomains: 'abcd',
+        maxZoom: 19,
+        crossOrigin: true,
+        attribution: '&copy; OSM &copy; CARTO'
+      }),
+      osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        crossOrigin: true,
+        attribution: '&copy; OpenStreetMap'
+      }),
+      sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 18,
+        crossOrigin: true,
+        attribution: '&copy; Esri'
+      })
+    };
+
+    let activeLayer = layers.dark;
+    let tileErrors = 0;
+    let tileLoaded = false;
+    activeLayer.on('tileload', () => {
+      tileLoaded = true;
+      document.getElementById('statusPill').style.display = 'none';
+    });
+    activeLayer.on('tileerror', () => {
+      tileErrors++;
+      if (!tileLoaded && tileErrors >= 4) {
+        document.getElementById('statusPill').style.display = 'block';
+      }
+    });
+    activeLayer.addTo(map);
+
+    function setLayer(name) {
+      if (!layers[name] || layers[name] === activeLayer) return;
+      map.removeLayer(activeLayer);
+      activeLayer = layers[name];
+      tileErrors = 0;
+      activeLayer.on('tileload', () => {
+        tileLoaded = true;
+        document.getElementById('statusPill').style.display = 'none';
+      });
+      activeLayer.addTo(map);
+      document.querySelectorAll('.tile-btn').forEach(b => {
+        if (!b.classList.contains('globe')) b.classList.remove('active');
+      });
+      const idMap = { dark: 'btnDark', road: 'btnRoad', osm: 'btnOsm', sat: 'btnSat' };
+      const btn = document.getElementById(idMap[name]);
+      if (btn) btn.classList.add('active');
+    }
+
+    function goGlobe() {
+      if (window.MeridianBridge && window.MeridianBridge.onBackToGlobe) {
+        window.MeridianBridge.onBackToGlobe();
+      }
+    }
+
+    const hubLayer = L.layerGroup().addTo(map);
+    const routeLayer = L.layerGroup().addTo(map);
+    const unitLayer = L.layerGroup().addTo(map);
+    let lastPayload = null;
+
+    map.on('zoomend', () => {
+      if (lastPayload) renderState(lastPayload);
+    });
+
+    function truckSvg(color, headingDeg, scale) {
+      const w = Math.round(18 * scale);
+      const h = Math.round(34 * scale);
+      return `<svg class="truck-svg" width="${w}" height="${h}" viewBox="0 0 24 46" style="transform: rotate(${headingDeg}deg);">
+        <rect x="4" y="16" width="16" height="26" rx="2" fill="#e2e8f0" stroke="#334155" stroke-width="1.2"/>
+        <rect x="6" y="19" width="12" height="20" rx="1" fill="#f8fafc" opacity="0.7"/>
+        <rect x="10" y="13" width="4" height="4" fill="#1e293b"/>
+        <rect x="5" y="3" width="14" height="12" rx="3" fill="${color}" stroke="#0f172a" stroke-width="1.2"/>
+        <rect x="7" y="4.5" width="10" height="3.5" rx="1" fill="#0f172a" opacity="0.88"/>
+        <rect x="6" y="2.5" width="3" height="1.5" rx="0.6" fill="#fef08a"/>
+        <rect x="15" y="2.5" width="3" height="1.5" rx="0.6" fill="#fef08a"/>
+      </svg>`;
+    }
+
+    function renderState(payload) {
+      hubLayer.clearLayers();
+      routeLayer.clearLayers();
+      unitLayer.clearLayers();
+
+      const zoom = map.getZoom();
+      const unitScale = zoom >= 10 ? 1.65 : zoom >= 7 ? 1.38 : zoom >= 5 ? 1.12 : 0.92;
+
+      (payload.routes || []).forEach(r => {
+        if (!r.points || r.points.length < 2) return;
+        const latlngs = r.points.map(p => [p[0], p[1]]);
+        if (r.mode === 'ROAD') {
+          L.polyline(latlngs, { color: '#0f172a', weight: 6, opacity: 0.92 }).addTo(routeLayer);
+          L.polyline(latlngs, { color: '#475569', weight: 3.4, opacity: 0.96 }).addTo(routeLayer);
+          L.polyline(latlngs, { color: '#f8fafc', weight: 1, dashArray: '5,6', opacity: 0.9 }).addTo(routeLayer);
+        } else {
+          L.polyline(latlngs, { color: '#38bdf8', weight: 2, dashArray: '6,6', opacity: 0.78 }).addTo(routeLayer);
+        }
+      });
+
+      (payload.hubs || []).forEach(h => {
+        const dotColor = h.isHq ? '#f59e0b' : h.owned ? '#10b981' : '#64748b';
+        const radius = h.isHq ? 6 : h.owned ? 4.5 : 2.8;
+        L.circleMarker([h.lat, h.lon], {
+          radius,
+          color: '#07101f',
+          weight: 1.5,
+          fillColor: dotColor,
+          fillOpacity: 1
+        }).on('click', () => {
+          if (window.MeridianBridge && window.MeridianBridge.onHubSelected) {
+            window.MeridianBridge.onHubSelected(h.code);
+          }
+        }).addTo(hubLayer);
+
+        if (h.owned || zoom >= 5) {
+          const cls = h.isHq ? 'hub-label hq' : h.owned ? 'hub-label owned' : 'hub-label';
+          L.marker([h.lat, h.lon], {
+            interactive: false,
+            icon: L.divIcon({
+              className: '',
+              html: `<div class="${cls}" style="transform:translate(-50%, 6px);">${h.name}</div>`,
+              iconSize: [0, 0]
+            })
+          }).addTo(hubLayer);
+        }
+      });
+
+      (payload.units || []).forEach(u => {
+        const icon = L.divIcon({
+          className: 'truck-marker-wrap',
+          html: truckSvg(u.color || '#10b981', u.heading || 0, unitScale),
+          iconSize: [40, 40],
+          iconAnchor: [20, 20]
+        });
+        L.marker([u.lat, u.lon], { icon }).on('click', () => {
+          if (window.MeridianBridge && window.MeridianBridge.onUnitSelected) {
+            window.MeridianBridge.onUnitSelected(u.id);
+          }
+        }).addTo(unitLayer);
+      });
+    }
+
+    function updateState(payload) {
+      if (!payload) return;
+      lastPayload = payload;
+      renderState(payload);
+    }
+
+    function onResize(lat, lon, zoom) {
+      map.invalidateSize(true);
+      if (typeof lat === 'number' && typeof lon === 'number') {
+        map.setView([lat, lon], zoom || map.getZoom(), { animate: false });
+      }
+    }
+
+    setTimeout(() => map.invalidateSize(true), 200);
+    setTimeout(() => map.invalidateSize(true), 600);
+    window.MeridianLeaflet = { updateState, onResize, setLayer };
+  </script>
+</body>
+</html>

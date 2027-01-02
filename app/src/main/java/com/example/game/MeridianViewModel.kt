@@ -336,7 +336,11 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         )
                         val destHub = WorldCatalog.hubsByCode[asg.destCode]
                         val unitWeather = DynamicWeatherSystem.weatherForUnit(unit, day, hourFloat, storms)
-                        val inStorm = if (unitWeather.condition.isHazardous) {
+                        val isSevereDelay = unitWeather.condition == WeatherCondition.THUNDERSTORM ||
+                            unitWeather.condition == WeatherCondition.SNOW ||
+                            unitWeather.condition == WeatherCondition.HIGH_WIND ||
+                            unitWeather.speedFactor <= 0.80
+                        val inStorm = if (isSevereDelay) {
                             WeatherStorm("wx_${unit.id}", unitWeather.condition.label, 0f, 0f, 0f, 0f, 1.0 - unitWeather.speedFactor)
                         } else null
 
@@ -632,24 +636,28 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                                 currentSpeedKmh = liveSpeedKmh,
                                 inStorm = inStorm != null,
                             )
-                            unit.copy(
-                                conditionPct = nextCond,
-                                odometerKm = unit.odometerKm + stepKm,
-                                driverFatiguePct = nextFatigue,
-                                drivingHoursSinceRest = nextHosHours,
-                                dotViolationsCount = nextDotViolations,
-                                fuelPct = nextFuelPct,
-                                currentSpeedKmh = liveSpeedKmh,
-                                targetSpeedKmh = targetSpeedKmh,
-                                engineRunning = true,
-                                operationalState = nextOpState,
-                                status = if (inStorm != null) UnitStatus.DELAYED else UnitStatus.EN_ROUTE,
-                                assignment = asg.copy(
-                                    traveledKm = nextTraveled,
-                                    elapsedHours = nextElapsed,
-                                    weatherImpacted = inStorm != null,
-                                ),
-                            )
+                        val nextStatus = when {
+                            inStorm != null && liveSpeedKmh < unit.cruiseSpeedKmh * 0.55 -> UnitStatus.DELAYED
+                            else -> UnitStatus.EN_ROUTE
+                        }
+                        unit.copy(
+                            conditionPct = nextCond,
+                            odometerKm = unit.odometerKm + stepKm,
+                            driverFatiguePct = nextFatigue,
+                            drivingHoursSinceRest = nextHosHours,
+                            dotViolationsCount = nextDotViolations,
+                            fuelPct = nextFuelPct,
+                            currentSpeedKmh = liveSpeedKmh,
+                            targetSpeedKmh = targetSpeedKmh,
+                            engineRunning = true,
+                            operationalState = nextOpState,
+                            status = nextStatus,
+                            assignment = asg.copy(
+                                traveledKm = nextTraveled,
+                                elapsedHours = nextElapsed,
+                                weatherImpacted = inStorm != null,
+                            ),
+                        )
                         }
                     }
 

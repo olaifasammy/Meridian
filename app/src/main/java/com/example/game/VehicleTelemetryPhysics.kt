@@ -97,8 +97,9 @@ object VehicleTelemetryPhysics {
         // Smooth corridor wave: gentle hills / traffic / wind gusts (±8% to ±10%)
         val gradeWave = sin(elapsedSimSeconds * 0.075 + unitSeed) * 0.065 +
             sin(elapsedSimSeconds * 0.023 + unitSeed * 1.9) * 0.045
-        // Occasional mild overspeed crest when healthy, rested, clear weather & mid-route
-        val canOverspeed = !inStorm && unit.conditionPct >= 55.0 && unit.driverFatiguePct <= 75.0 &&
+        // Occasional overspeed crest based on health, fatigue, progress, and driver risk traits
+        val stormRiskTaker = inStorm && driverSpeedMult >= 1.08
+        val canOverspeed = (!inStorm || stormRiskTaker) && unit.conditionPct >= 55.0 && unit.driverFatiguePct <= 75.0 &&
             progress in 0.12..0.86
         val dynamicMult = if (canOverspeed) {
             (1.0 + gradeWave).coerceIn(0.76, 1.095)

@@ -13,6 +13,7 @@ class GameSaveStore(context: Context) {
     fun save(state: MeridianUiState) {
         val nowMs = System.currentTimeMillis()
         val root = JSONObject().apply {
+            put(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
             put("companyName", state.companyName)
             put("logoIdx", state.companyLogoIndex)
             put("hq", state.hqHubCode)
@@ -115,7 +116,7 @@ class GameSaveStore(context: Context) {
     fun load(): MeridianUiState? {
         val raw = prefs.getString(KEY_SAVE, null) ?: return null
         return runCatching {
-            val root = JSONObject(raw)
+            val root = migrateIfNeeded(JSONObject(raw))
             val hubs = mutableSetOf<String>()
             val hubsArr = root.optJSONArray("hubs")
             if (hubsArr != null) {
@@ -578,10 +579,29 @@ class GameSaveStore(context: Context) {
         )
     }.getOrNull()
 
+    /**
+     * Upgrades legacy save JSON payloads to [CURRENT_SCHEMA_VERSION] in-place so updates
+     * never silently drop player progress or crash on newly introduced keys.
+     */
+    internal fun migrateIfNeeded(root: JSONObject): JSONObject {
+        val version = root.optInt(KEY_SCHEMA_VERSION, 1)
+        if (version < 2) {
+            if (!root.has("pendingFuelOrders")) root.put("pendingFuelOrders", JSONArray())
+            if (!root.has("activePermits")) root.put("activePermits", JSONArray())
+            if (!root.has("borderPreClearance")) root.put("borderPreClearance", false)
+            if (!root.has("hubFuel")) root.put("hubFuel", JSONObject())
+            if (!root.has("hubChargers")) root.put("hubChargers", JSONArray())
+            root.put(KEY_SCHEMA_VERSION, 2)
+        }
+        return root
+    }
+
     private fun hqFallback(root: JSONObject): String =
         root.optString("hq", "RTM").takeIf { it in WorldCatalog.hubsByCode } ?: "RTM"
 
     private companion object {
         const val KEY_SAVE = "state_json"
+        const val KEY_SCHEMA_VERSION = "schemaVersion"
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }

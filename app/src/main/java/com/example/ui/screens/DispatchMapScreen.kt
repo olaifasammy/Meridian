@@ -50,6 +50,7 @@ import com.example.game.WorldCatalog
 import com.example.ui.components.ActiveJobsSideDrawer
 import com.example.ui.map.MapProjection
 import com.example.ui.map.MeridianFlatMap
+import com.example.ui.map.MeridianLeafletMap
 import com.example.ui.map.MeridianGlobe3D
 import com.example.ui.map.MeridianMapController
 import com.example.ui.theme.HairlineBorder
@@ -152,10 +153,10 @@ fun DispatchMapScreen(
                     )
                 }
                 MapProjection.FLAT_2D -> {
-                    MeridianFlatMap(
+                    MeridianLeafletMap(
                         uiState = uiState,
                         controller = controller,
-                        onUnitSelected = { id ->
+                        onUnitSelected = { id: String ->
                             onSelectUnit(id)
                             onInspectUnit(id)
                         },
