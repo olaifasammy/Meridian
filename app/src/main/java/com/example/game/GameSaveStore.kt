@@ -92,6 +92,12 @@ class GameSaveStore(context: Context) {
                     })
                 }
             })
+            put("drivers", JSONArray().apply {
+                state.drivers.forEach { d -> put(encodeDriver(d)) }
+            })
+            put("hirePool", JSONArray().apply {
+                state.hirePool.forEach { c -> put(encodeCandidate(c)) }
+            })
             put("nwHist", JSONArray(state.netWorthHistory.takeLast(24).map { it.toDouble() }))
             put("sound", state.soundEnabled)
             put("musicOn", state.musicEnabled)
@@ -147,6 +153,23 @@ class GameSaveStore(context: Context) {
                         )
                     }
                 }
+            }
+            val loadedDrivers = mutableListOf<DriverProfile>()
+            root.optJSONArray("drivers")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { decodeDriver(it)?.let(loadedDrivers::add) }
+                }
+            }
+            val (reconciledFleet, reconciledDrivers) = DriverSystem.reconcileFleetDrivers(fleet, loadedDrivers)
+            val loadedPool = mutableListOf<DriverCandidate>()
+            root.optJSONArray("hirePool")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { decodeCandidate(it)?.let(loadedPool::add) }
+                }
+            }
+            val loadedDay = root.optInt("day", 1)
+            val finalPool = loadedPool.ifEmpty {
+                DriverSystem.generateHirePool(seed = loadedDay * 7 + reconciledFleet.size, day = loadedDay)
             }
             val nwHist = mutableListOf<Float>()
             val nwArr = root.optJSONArray("nwHist")
@@ -262,8 +285,10 @@ class GameSaveStore(context: Context) {
                 },
                 borderPreClearanceEnabled = root.optBoolean("borderPreClearance", false),
                 openedRoutes = routes,
-                fleet = fleet,
+                fleet = reconciledFleet,
                 trailers = trailers,
+                drivers = reconciledDrivers,
+                hirePool = finalPool,
                 netWorthHistory = if (nwHist.isEmpty()) listOf(148500f, 148500f) else nwHist,
                 soundEnabled = root.optBoolean("sound", true),
                 musicEnabled = root.optBoolean("musicOn", true),
@@ -311,6 +336,7 @@ class GameSaveStore(context: Context) {
         put("hub", u.currentHubCode)
         put("cond", u.conditionPct)
         put("odo", u.odometerKm)
+        put("drvId", u.driverId)
         put("drv", u.driverName)
         put("fat", u.driverFatiguePct)
         put("st", u.status.name)
@@ -404,6 +430,7 @@ class GameSaveStore(context: Context) {
             currentHubCode = o.getString("hub"),
             conditionPct = o.optDouble("cond", 95.0),
             odometerKm = o.optDouble("odo", 0.0),
+            driverId = o.optString("drvId", ""),
             driverName = o.optString("drv", "A. Crew"),
             driverFatiguePct = o.optDouble("fat", 10.0),
             status = UnitStatus.valueOf(o.optString("st", UnitStatus.IDLE.name)),
@@ -438,6 +465,118 @@ class GameSaveStore(context: Context) {
             isBobtail = o.optBoolean("bob", false),
         )
     }
+
+    private fun encodeDriver(d: DriverProfile): JSONObject = JSONObject().apply {
+        put("id", d.id)
+        put("name", d.name)
+        put("nat", d.nationalityCode)
+        put("age", d.age)
+        put("exp", d.yearsExperience)
+        put("seed", d.portraitSeed)
+        if (d.assignedUnitId != null) put("unit", d.assignedUnitId)
+        put("traits", JSONArray(d.traits.map { it.name }))
+        put("permits", JSONArray(d.permits.map { it.name }))
+        put("eco", d.ecoDrivingLv)
+        put("end", d.enduranceLv)
+        put("saf", d.safetyCareLv)
+        put("pace", d.logisticsPaceLv)
+        put("sal", d.dailySalary)
+        put("xp", d.xp)
+        put("trips", d.tripsCompleted)
+        put("km", d.kmDriven)
+        put("fat", d.fatiguePct)
+    }
+
+    private fun decodeDriver(o: JSONObject): DriverProfile? = runCatching {
+        val traits = buildList {
+            o.optJSONArray("traits")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    runCatching { DriverTrait.valueOf(arr.getString(i)) }.getOrNull()?.let(::add)
+                }
+            }
+        }.ifEmpty { listOf(DriverTrait.IRON_STAMINA) }
+        val permits = buildSet {
+            add(DriverPermit.CLASS_CE)
+            o.optJSONArray("permits")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    runCatching { DriverPermit.valueOf(arr.getString(i)) }.getOrNull()?.let(::add)
+                }
+            }
+        }
+        DriverProfile(
+            id = o.getString("id"),
+            name = o.getString("name"),
+            nationalityCode = o.optString("nat", "SE"),
+            age = o.optInt("age", 34),
+            yearsExperience = o.optInt("exp", 5),
+            portraitSeed = o.optInt("seed", 0),
+            assignedUnitId = o.optString("unit", "").ifBlank { null },
+            traits = traits,
+            permits = permits,
+            ecoDrivingLv = o.optInt("eco", 1).coerceIn(1, 5),
+            enduranceLv = o.optInt("end", 1).coerceIn(1, 5),
+            safetyCareLv = o.optInt("saf", 1).coerceIn(1, 5),
+            logisticsPaceLv = o.optInt("pace", 1).coerceIn(1, 5),
+            dailySalary = o.optDouble("sal", 240.0),
+            xp = o.optInt("xp", 0),
+            tripsCompleted = o.optInt("trips", 0),
+            kmDriven = o.optDouble("km", 0.0),
+            fatiguePct = o.optDouble("fat", 8.0),
+        )
+    }.getOrNull()
+
+    private fun encodeCandidate(c: DriverCandidate): JSONObject = JSONObject().apply {
+        put("id", c.id)
+        put("name", c.name)
+        put("nat", c.nationalityCode)
+        put("age", c.age)
+        put("exp", c.yearsExperience)
+        put("seed", c.portraitSeed)
+        put("traits", JSONArray(c.traits.map { it.name }))
+        put("permits", JSONArray(c.permits.map { it.name }))
+        put("eco", c.ecoDrivingLv)
+        put("end", c.enduranceLv)
+        put("saf", c.safetyCareLv)
+        put("pace", c.logisticsPaceLv)
+        put("cost", c.hireCost)
+        put("sal", c.dailySalary)
+        put("tier", c.tierLabel)
+    }
+
+    private fun decodeCandidate(o: JSONObject): DriverCandidate? = runCatching {
+        val traits = buildList {
+            o.optJSONArray("traits")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    runCatching { DriverTrait.valueOf(arr.getString(i)) }.getOrNull()?.let(::add)
+                }
+            }
+        }.ifEmpty { listOf(DriverTrait.IRON_STAMINA) }
+        val permits = buildSet {
+            add(DriverPermit.CLASS_CE)
+            o.optJSONArray("permits")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    runCatching { DriverPermit.valueOf(arr.getString(i)) }.getOrNull()?.let(::add)
+                }
+            }
+        }
+        DriverCandidate(
+            id = o.getString("id"),
+            name = o.getString("name"),
+            nationalityCode = o.optString("nat", "SE"),
+            age = o.optInt("age", 30),
+            yearsExperience = o.optInt("exp", 3),
+            portraitSeed = o.optInt("seed", 0),
+            traits = traits,
+            permits = permits,
+            ecoDrivingLv = o.optInt("eco", 1).coerceIn(1, 5),
+            enduranceLv = o.optInt("end", 1).coerceIn(1, 5),
+            safetyCareLv = o.optInt("saf", 1).coerceIn(1, 5),
+            logisticsPaceLv = o.optInt("pace", 1).coerceIn(1, 5),
+            hireCost = o.optDouble("cost", 2_500.0),
+            dailySalary = o.optDouble("sal", 220.0),
+            tierLabel = o.optString("tier", "PRO"),
+        )
+    }.getOrNull()
 
     private fun hqFallback(root: JSONObject): String =
         root.optString("hq", "RTM").takeIf { it in WorldCatalog.hubsByCode } ?: "RTM"

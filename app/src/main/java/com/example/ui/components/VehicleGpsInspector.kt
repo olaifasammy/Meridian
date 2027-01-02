@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -114,6 +115,7 @@ fun VehicleGpsInspector(
     onRepair: (String) -> Unit,
     onRoadsideRefuel: (String) -> Unit = {},
     onRestDriver: (String) -> Unit = {},
+    onInspectDriver: (String) -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -343,6 +345,14 @@ fun VehicleGpsInspector(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = unit.driverId.isNotBlank()) {
+                                    onInspectDriver(unit.driverId)
+                                }
+                                .padding(vertical = 2.dp, horizontal = 2.dp)
+                                .testTag("gps_inspect_driver"),
                         ) {
                             ManufacturerLogoBadge(
                                 manufacturerId = headerTpl?.manufacturerId,

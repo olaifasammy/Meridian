@@ -442,6 +442,7 @@ data class FleetUnit(
     val currentHubCode: String,
     val conditionPct: Double = 100.0,
     val odometerKm: Double = 0.0,
+    val driverId: String = "",
     val driverName: String,
     val driverFatiguePct: Double = 10.0,
     val status: UnitStatus = UnitStatus.IDLE,
@@ -673,6 +674,8 @@ data class MeridianUiState(
     val guideStepIndex: Int = -1, // -1 = inactive/done, 0..5 = live coachmark guide
     val fleet: List<FleetUnit> = emptyList(),
     val trailers: List<OwnedTrailer> = emptyList(),
+    val drivers: List<DriverProfile> = emptyList(),
+    val hirePool: List<DriverCandidate> = emptyList(),
     val contracts: List<ContractOffer> = emptyList(),
     val activeAuctions: List<JobAuction> = emptyList(),
     val bidWinsCount: Int = 0,
@@ -721,6 +724,12 @@ data class MeridianUiState(
         trailers.filter { it.hitchedToUnitId == null && it.currentHubCode == hubCode }
     fun attachedTrailerFor(unitId: String): OwnedTrailer? =
         trailers.firstOrNull { it.hitchedToUnitId == unitId }
+    fun driverForUnit(unit: FleetUnit): DriverProfile? =
+        drivers.firstOrNull { it.id == unit.driverId }
+            ?: drivers.firstOrNull { it.assignedUnitId == unit.id }
+            ?: drivers.firstOrNull { it.name == unit.driverName }
+    val benchDrivers: List<DriverProfile>
+        get() = drivers.filter { it.assignedUnitId == null }
     val netWorth: Double get() = cash + fleetBookValue + trailerBookValue - loanDebt
     val creditLimit: Double get() = (250_000.0 + (reputationLevel - 1) * 180_000.0 + fleetBookValue * 0.4)
     val divisionFleet: List<FleetUnit> get() = fleet.filter { it.mode == activeDivision }

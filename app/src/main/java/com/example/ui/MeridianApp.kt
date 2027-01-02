@@ -77,6 +77,7 @@ import com.example.game.TransportMode
 import androidx.compose.foundation.border
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import com.example.ui.components.DriverProfileCardDialog
 import com.example.ui.components.LivePulseDot
 import com.example.ui.components.MeridianFloatingToastHost
 import com.example.ui.components.RealtimeButtonGuideBar
@@ -113,6 +114,7 @@ fun MeridianApp(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var locateUnitRequest by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var inspectedDriverId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         MeridianAudioManager.init(context)
@@ -170,7 +172,8 @@ fun MeridianApp(
     }
 
     BackHandler(
-        enabled = uiState.gpsInspectorUnitId != null ||
+        enabled = inspectedDriverId != null ||
+            uiState.gpsInspectorUnitId != null ||
             uiState.showAchievementsSheet ||
             uiState.showProfileSheet ||
             uiState.selectedContractForDispatch != null ||
@@ -179,6 +182,7 @@ fun MeridianApp(
             uiState.activeTab != GameTab.MAP,
     ) {
         when {
+            inspectedDriverId != null -> inspectedDriverId = null
             uiState.gpsInspectorUnitId != null -> viewModel.openGpsInspector(null)
             uiState.showAchievementsSheet -> viewModel.setShowAchievementsSheet(false)
             uiState.showProfileSheet -> viewModel.setShowProfileSheet(false)
@@ -433,6 +437,30 @@ fun MeridianApp(
                             }
                         },
                         onRequestReset = { viewModel.setShowResetConfirm(true) },
+                        onInspectDriver = { driverId ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            inspectedDriverId = driverId
+                        },
+                        onHireDriver = { candidateId, unitId ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.hireDriver(candidateId, unitId)
+                        },
+                        onRefreshHirePool = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.refreshHirePool()
+                        },
+                        onTrainDriverSkill = { driverId, skill ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.trainDriverSkill(driverId, skill)
+                        },
+                        onObtainDriverPermit = { driverId, permit ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.obtainDriverPermit(driverId, permit)
+                        },
+                        onRunSimulatorCamp = { driverId ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.runDriverTrainingCamp(driverId)
+                        },
                     )
                 }
             }
@@ -640,7 +668,44 @@ fun MeridianApp(
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     viewModel.restDriver(id)
                 },
+                onInspectDriver = { driverId ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    inspectedDriverId = driverId
+                },
                 onDismiss = { viewModel.openGpsInspector(null) },
+            )
+        }
+    }
+
+    inspectedDriverId?.let { activeDriverId ->
+        val inspectedDriver = uiState.drivers.firstOrNull { it.id == activeDriverId }
+        if (inspectedDriver == null) {
+            inspectedDriverId = null
+        } else {
+            DriverProfileCardDialog(
+                driver = inspectedDriver,
+                uiState = uiState,
+                onTrainSkill = { driverId, skill ->
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.trainDriverSkill(driverId, skill)
+                },
+                onObtainPermit = { driverId, permit ->
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.obtainDriverPermit(driverId, permit)
+                },
+                onRunSimulatorCamp = { driverId ->
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.runDriverTrainingCamp(driverId)
+                },
+                onAssignToUnit = { driverId, unitId ->
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.assignDriverToUnit(driverId, unitId)
+                },
+                onRestDriver = { driverId ->
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.restDriverById(driverId)
+                },
+                onDismiss = { inspectedDriverId = null },
             )
         }
     }

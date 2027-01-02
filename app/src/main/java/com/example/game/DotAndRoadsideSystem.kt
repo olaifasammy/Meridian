@@ -28,23 +28,26 @@ object DotAndRoadsideSystem {
         hourOfDay: Double,
         weather: LocationWeather,
         isOverspeeding: Boolean,
+        driver: DriverProfile? = null,
     ): Double {
         val base = 3.2 * unit.fatigueFactor
         val nightMult = if (hourOfDay >= 22.0 || hourOfDay < 5.0) 1.38 else 1.0
         val weatherMult = if (weather.condition.isHazardous) 1.28 else 1.0
         val speedMult = if (isOverspeeding) 1.22 else 1.0
         val hosMult = if (unit.drivingHoursSinceRest >= MAX_DAILY_DRIVE_HOURS * 0.85) 1.35 else 1.0
-        return base * nightMult * weatherMult * speedMult * hosMult
+        val driverMult = DriverSystem.fatigueMultiplier(driver, hourOfDay)
+        return base * nightMult * weatherMult * speedMult * hosMult * driverMult
     }
 
     /**
      * Realistic fuel burn modifier (pct per km) accounting for
-     * overspeeding, hazardous weather headwind/drag, and low vehicle condition.
+     * overspeeding, hazardous weather headwind/drag, low condition, and driver eco traits/skills.
      */
     fun fuelBurnMultiplier(
         unit: FleetUnit,
         weather: LocationWeather,
         isOverspeeding: Boolean,
+        driver: DriverProfile? = null,
     ): Double {
         val speedMult = if (isOverspeeding) 1.18 else 1.0
         val wxMult = when (weather.condition) {
@@ -54,13 +57,18 @@ object DotAndRoadsideSystem {
             else -> 1.0
         }
         val condMult = if (unit.conditionPct < 50.0) 1.12 else 1.0
-        return speedMult * wxMult * condMult
+        val driverMult = DriverSystem.fuelBurnMultiplier(driver)
+        return speedMult * wxMult * condMult * driverMult
     }
 
     /**
-     * Computes live DOT compliance score (0..100) for a vehicle.
+     * Computes live DOT compliance score (0..100) for a vehicle & assigned driver.
      */
-    fun complianceScore(unit: FleetUnit): Int {
+    fun complianceScore(
+        unit: FleetUnit,
+        driver: DriverProfile? = null,
+        equipmentType: EquipmentType? = null,
+    ): Int {
         var score = 100
         if (!unit.isGovRegistered) score -= 18
         if (unit.conditionPct < 70.0) score -= ((70.0 - unit.conditionPct) * 0.65).toInt()
@@ -70,14 +78,19 @@ object DotAndRoadsideSystem {
         }
         if (unit.effectiveOperationalState == OperationalState.OVERSPEEDING) score -= 12
         score -= (unit.dotViolationsCount * 4).coerceAtMost(24)
+        score += DriverSystem.dotComplianceBonus(driver, equipmentType ?: unit.resolvedEquipment)
         return score.coerceIn(0, 100)
     }
 
     /**
-     * Evaluates DOT inspection status from live unit metrics.
+     * Evaluates DOT inspection status from live unit metrics and driver credentials.
      */
-    fun evaluateDotStatus(unit: FleetUnit): DotStatus {
-        val score = complianceScore(unit)
+    fun evaluateDotStatus(
+        unit: FleetUnit,
+        driver: DriverProfile? = null,
+        equipmentType: EquipmentType? = null,
+    ): DotStatus {
+        val score = complianceScore(unit, driver, equipmentType)
         return when {
             unit.conditionPct < 30.0 ||
                 unit.drivingHoursSinceRest >= CRITICAL_HOS_HOURS ||

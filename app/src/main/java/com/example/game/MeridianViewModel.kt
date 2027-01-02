@@ -56,8 +56,12 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             ),
         )
         unitCounter = 101 + base.fleet.size
-        val ownedModes = base.fleet.map { it.mode }.toSet()
-        val ownedEquipment = base.fleet.map { it.resolvedEquipment }.toSet()
+        val (reconciledFleet, reconciledDrivers) = DriverSystem.reconcileFleetDrivers(base.fleet, base.drivers)
+        val initialHirePool = base.hirePool.ifEmpty {
+            DriverSystem.generateHirePool(seed = base.gameDay * 7 + reconciledFleet.size, day = base.gameDay)
+        }
+        val ownedModes = reconciledFleet.map { it.mode }.toSet()
+        val ownedEquipment = reconciledFleet.map { it.resolvedEquipment }.toSet()
         val contracts = buildContractsForHubs(base.unlockedHubCodes, ownedModes, base.dieselPrice, base.jetFuelPrice, base.openedRoutes, ownedEquipment)
         return base.copy(
             hasExistingSave = hasSave,
@@ -65,6 +69,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             showSetupWizard = false,
             activeRegion = WorldRegion.EUROPE,
             simSpeed = 3,
+            fleet = reconciledFleet,
+            drivers = reconciledDrivers,
+            hirePool = initialHirePool,
             contracts = contracts,
             storms = emptyList(),
             events = if (base.events.isEmpty()) {
@@ -74,7 +81,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         day = base.gameDay,
                         hour = base.gameHourFloat.toInt(),
                         title = "Operations Resumed",
-                        detail = "${base.fleet.size} fleet vehicles ready on the map.",
+                        detail = "${reconciledFleet.size} fleet vehicles ready on the map.",
                         severity = EventSeverity.INFO,
                     ),
                 )
@@ -197,6 +204,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 }
             }
 
+            val driversById = s.drivers.associateBy { it.id }.toMutableMap()
+
             // Dynamic fuel market & payroll every game hour
             if (hourCrossed) {
                 diesel = (diesel + Random.nextDouble(-0.045, 0.048)).coerceIn(1.18, 2.38)
@@ -204,7 +213,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 dieselHist.add(diesel.toFloat())
                 if (dieselHist.size > 14) dieselHist.removeAt(0)
 
-                val payroll = s.fleet.sumOf { it.upkeepPerHour }
+                val unitUpkeep = s.fleet.sumOf { it.upkeepPerHour }
+                val driverWages = driversById.values.sumOf { it.effectiveDailySalary / 24.0 }
+                val payroll = unitUpkeep + driverWages
                 cash -= payroll
                 payExp += payroll
 
@@ -212,11 +223,19 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 if (nwHist.size > 24) nwHist.removeAt(0)
             }
 
+            // Recover fatigue gradually for bench reserve drivers
+            driversById.entries.toList().forEach { (dId, dProf) ->
+                if (dProf.assignedUnitId == null && dProf.fatiguePct > 4.0) {
+                    driversById[dId] = dProf.copy(fatiguePct = (dProf.fatiguePct - dtHours * 8.0).coerceAtLeast(4.0))
+                }
+            }
+
             // Advance dynamic global weather fronts realistically across locations
             val storms = DynamicWeatherSystem.advanceStorms(s.storms, dtHours, day)
 
             // Update fleet units with realistic transit physics
             val updatedFleet = s.fleet.map { unit ->
+                val unitDriver = s.driverForUnit(unit) ?: driversById[unit.driverId]
                 when (unit.status) {
                     UnitStatus.MAINTENANCE -> {
                         val rem = unit.statusTimerHours - dtHours
@@ -289,6 +308,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                                 )
                             }
                         } else {
+                            val nextFatigue = (unit.driverFatiguePct - dtHours * 24.0).coerceAtLeast(6.0)
+                            unitDriver?.let { driversById[it.id] = it.copy(fatiguePct = nextFatigue) }
                             unit.copy(
                                 operationalState = if (!hasAssignment && unit.driverFatiguePct <= 22.0 && nextFuel < 99.0) {
                                     OperationalState.CHARGING
@@ -299,7 +320,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                                 targetSpeedKmh = 0.0,
                                 engineRunning = false,
                                 fuelPct = nextFuel,
-                                driverFatiguePct = (unit.driverFatiguePct - dtHours * 24.0).coerceAtLeast(6.0),
+                                driverFatiguePct = nextFatigue,
                                 statusTimerHours = rem,
                             )
                         }
@@ -372,6 +393,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                             asg = asg,
                             elapsedSimSeconds = elapsedSimWallSec,
                             inStorm = inStorm != null,
+                            hourOfDay = hourFloat,
+                            driver = unitDriver,
                         )
                         val liveSpeedKmh = VehicleTelemetryPhysics.stepSpeedKmh(
                             currentKmh = unit.currentSpeedKmh,
@@ -384,7 +407,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         val nextTraveled = (asg.traveledKm + stepKm).coerceAtMost(asg.totalDistanceKm)
                         val nextElapsed = asg.elapsedHours + dtHours
                         val isOverspeeding = liveSpeedKmh > unit.cruiseSpeedKmh * 1.035
-                        val fuelMult = DotAndRoadsideSystem.fuelBurnMultiplier(unit, unitWeather, isOverspeeding)
+                        val fuelMult = DotAndRoadsideSystem.fuelBurnMultiplier(unit, unitWeather, isOverspeeding, unitDriver)
                         val fuelUsedPct = (stepKm / unit.maxRangeKm.coerceAtLeast(450).toDouble()) * 100.0 * fuelMult
                         val nextFuelPct = (unit.fuelPct - fuelUsedPct).coerceAtLeast(0.0)
                         val baseWearDelta = when (unit.mode) {
@@ -393,8 +416,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                             TransportMode.AIR -> stepKm * 0.0019
                         }
                         val overspeedWearMult = if (isOverspeeding) 1.35 else 1.0
-                        val nextCond = (unit.conditionPct - baseWearDelta * overspeedWearMult * unitWeather.wearFactor).coerceAtLeast(6.0)
-                        val fatigueRate = DotAndRoadsideSystem.fatigueRatePerHour(unit, hourFloat, unitWeather, isOverspeeding)
+                        val driverWearMult = DriverSystem.wearMultiplier(unitDriver, inStorm != null, asg.equipmentType)
+                        val nextCond = (unit.conditionPct - baseWearDelta * overspeedWearMult * unitWeather.wearFactor * driverWearMult).coerceAtLeast(6.0)
+                        val fatigueRate = DotAndRoadsideSystem.fatigueRatePerHour(unit, hourFloat, unitWeather, isOverspeeding, unitDriver)
                         val nextFatigue = (unit.driverFatiguePct + dtHours * fatigueRate).coerceAtMost(100.0)
                         val nextHosHours = unit.drivingHoursSinceRest + dtHours
                         var nextDotViolations = unit.dotViolationsCount
@@ -407,7 +431,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                                 drivingHoursSinceRest = nextHosHours,
                                 dotViolationsCount = nextDotViolations,
                             )
-                            val dotRes = DotAndRoadsideSystem.evaluateDotStatus(candidate)
+                            val dotRes = DotAndRoadsideSystem.evaluateDotStatus(candidate, unitDriver, asg.equipmentType)
                             if (dotRes == DotStatus.OUT_OF_SERVICE || dotRes == DotStatus.WARNING) {
                                 val fine = if (dotRes == DotStatus.OUT_OF_SERVICE) 4_800.0 else 1_250.0
                                 cash = (cash - fine).coerceAtLeast(0.0)
@@ -513,11 +537,13 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                         if (nextTraveled >= asg.totalDistanceKm) {
                             // Delivery completed! Transition smoothly to OFFLOADING at destination hub
                             val onTime = nextElapsed <= asg.slaDeadlineHours
-                            val payoutTotal = if (onTime) {
+                            val rawPayout = if (onTime) {
                                 asg.payout + asg.urgentBonus
                             } else {
                                 (asg.payout - asg.penaltyFee).coerceAtLeast(asg.payout * 0.5)
                             }
+                            val driverPayoutMult = DriverSystem.payoutMultiplier(unitDriver, asg)
+                            val payoutTotal = (rawPayout * driverPayoutMult).roundToInt().toDouble()
                             val netTrip = payoutTotal - asg.fuelCostPaid
                             val addedCo2 = (asg.payloadTons * asg.totalDistanceKm * unit.mode.co2KgPerTonKm) / 1000.0
                             cash += payoutTotal
@@ -539,6 +565,17 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                                     TransportMode.AIR -> 130
                                 }
                             } else 18
+
+                            unitDriver?.let { drv ->
+                                val baseDriverXp = if (onTime) 55 else 24
+                                val gainedDriverXp = (baseDriverXp * DriverSystem.xpEarnedMultiplier(drv)).roundToInt().coerceAtLeast(10)
+                                driversById[drv.id] = drv.copy(
+                                    xp = drv.xp + gainedDriverXp,
+                                    tripsCompleted = drv.tripsCompleted + 1,
+                                    kmDriven = drv.kmDriven + stepKm,
+                                    fatiguePct = nextFatigue,
+                                )
+                            }
 
                             newEvents.add(
                                 0,
@@ -583,6 +620,12 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                                 deliveriesCompleted = unit.deliveriesCompleted + 1,
                             )
                         } else {
+                            unitDriver?.let { drv ->
+                                driversById[drv.id] = drv.copy(
+                                    kmDriven = drv.kmDriven + stepKm,
+                                    fatiguePct = nextFatigue,
+                                )
+                            }
                             val nextOpState = VehicleTelemetryPhysics.classifyMovingState(
                                 unit = unit,
                                 asg = asg.copy(traveledKm = nextTraveled, elapsedHours = nextElapsed),
@@ -642,6 +685,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                             val recFatigue = (unit.driverFatiguePct - dtHours * 6.5).coerceAtLeast(5.0)
                             val recHos = (unit.drivingHoursSinceRest - dtHours * 1.4).coerceAtLeast(0.0)
                             val nextOpState = VehicleTelemetryPhysics.classifyParkedState(unit, nextFuel)
+                            unitDriver?.let { drv -> driversById[drv.id] = drv.copy(fatiguePct = recFatigue) }
                             unit.copy(
                                 driverFatiguePct = recFatigue,
                                 drivingHoursSinceRest = recHos,
@@ -773,6 +817,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 onTimeDeliveries = onTimeCount,
                 fleet = updatedFleet,
                 trailers = updatedTrailers,
+                drivers = driversById.values.toList(),
                 contracts = nextContractsList,
                 activeAuctions = nextAuctions,
                 bidWinsCount = nextBidWins,
@@ -960,6 +1005,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             expiresInHours = 36.0,
         )
         val initialContracts = (listOf(starterContract) + buildContractsForHubs(starterHubs, ownedModes, 1.62, 0.94, routes, ownedEquipment))
+        val starterDriver = DriverSystem.createStarterDriver(starterUnit, seed = 1)
+        val syncedStarterUnit = starterUnit.copy(driverId = starterDriver.id, driverName = starterDriver.name)
         val fresh = MeridianUiState(
             companyName = cleanName,
             companyLogoIndex = safeLogoIndex,
@@ -980,7 +1027,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             unlockedHubCodes = starterHubs,
             hubLevels = mapOf(hqHub.code to 1),
             openedRoutes = routes,
-            fleet = listOf(starterUnit),
+            fleet = listOf(syncedStarterUnit),
+            drivers = listOf(starterDriver),
+            hirePool = DriverSystem.generateHirePool(seed = 1, day = 1),
             contracts = initialContracts,
             events = listOf(
                 GameEvent(
@@ -988,11 +1037,11 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     day = 1,
                     hour = 6,
                     title = "$cleanName Launched",
-                    detail = "Free HQ: ${hqHub.code} • ${firstRoute.originCode}↔${firstRoute.destCode} open • ${starterUnit.callsign} ready for dispatch!",
+                    detail = "Free HQ: ${hqHub.code} • ${firstRoute.originCode}↔${firstRoute.destCode} open • ${syncedStarterUnit.callsign} ready for dispatch!",
                     severity = EventSeverity.SUCCESS,
                 ),
             ),
-            lastToast = "Company launched! +$${formatCompact(founderBonusCash)} & +$founderBonusGold Gold bonus — ${starterUnit.callsign} is ready at ${hqHub.name}.",
+            lastToast = "Company launched! +$${formatCompact(founderBonusCash)} & +$founderBonusGold Gold bonus — ${syncedStarterUnit.callsign} is ready at ${hqHub.name}.",
         )
         saveStore.save(fresh)
         _uiState.value = fresh
@@ -1695,13 +1744,19 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 }
             } else s.trailers
 
+            val updatedDrivers = s.drivers.map { d ->
+                if (d.id == unit.driverId || d.assignedUnitId == unitId) {
+                    d.copy(assignedUnitId = null)
+                } else d
+            }
             val next = s.copy(
                 cash = s.cash + salePrice,
                 fleet = s.fleet.filterNot { it.id == unitId },
                 trailers = updatedTrailers,
+                drivers = updatedDrivers,
                 selectedUnitId = null,
                 gpsInspectorUnitId = if (s.gpsInspectorUnitId == unitId) null else s.gpsInspectorUnitId,
-                lastToast = "Sold ${unit.callsign} for $${formatCompact(salePrice)}.$detachedNote",
+                lastToast = "Sold ${unit.callsign} for $${formatCompact(salePrice)}. Crew moved to reserve bench.$detachedNote",
             )
             saveStore.save(next)
             next
@@ -2173,8 +2228,10 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 "${template.modelName.substringBefore(" •")} • ${normalizedCfg.engine.shortLabel}"
             } else template.modelName
 
-            val newUnit = FleetUnit(
-                id = "unit_${idNum}_${System.currentTimeMillis() % 1000}",
+            val unitBaseId = "unit_${idNum}_${System.currentTimeMillis() % 1000}"
+            val assignedBench = s.benchDrivers.firstOrNull()
+            val newUnitDraft = FleetUnit(
+                id = unitBaseId,
                 callsign = "$callPrefix-$idNum",
                 templateId = template.modelId,
                 modelName = customModelLabel,
@@ -2184,7 +2241,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 fuelBurnPerKm = specs.fuelBurnPerKm,
                 upkeepPerHour = specs.upkeepPerHour,
                 currentHubCode = safeHubCode,
-                driverName = WorldCatalog.pickDriverName(idNum),
+                driverId = assignedBench?.id ?: "",
+                driverName = assignedBench?.name ?: WorldCatalog.pickDriverName(idNum),
+                driverFatiguePct = assignedBench?.fatiguePct ?: 10.0,
                 purchasePrice = totalPrice,
                 liveryIndex = normalizedCfg.liveryIndex.coerceIn(0, 7),
                 cargoConfig = safeEquipment.name,
@@ -2197,6 +2256,14 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 plateNumber = generatedPlate,
                 isGovRegistered = false,
             )
+            val (newUnit, nextDrivers) = if (assignedBench != null) {
+                newUnitDraft to s.drivers.map { d ->
+                    if (d.id == assignedBench.id) d.copy(assignedUnitId = newUnitDraft.id) else d
+                }
+            } else {
+                val createdDrv = DriverSystem.createStarterDriver(newUnitDraft, seed = idNum)
+                newUnitDraft.copy(driverId = createdDrv.id, driverName = createdDrv.name) to (s.drivers + createdDrv)
+            }
             val newFleet = s.fleet + newUnit
             val nextTrailers = if (template.mode == TransportMode.ROAD) {
                 val trNum = trailerCounter++
@@ -2241,6 +2308,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 activeDivision = template.mode,
                 fleet = newFleet,
                 trailers = nextTrailers,
+                drivers = nextDrivers,
                 contracts = listOf(freshContract) + s.contracts,
                 showShopSheet = false,
                 selectedManufacturerId = null,
@@ -2724,6 +2792,244 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 ) + s.events).take(20),
                 sfxEvent = GameSfx.CASH_EARNED to System.nanoTime(),
                 lastToast = "Claimed $count awards: +$${formatCompact(totalCash)} & +$totalGold Gold!",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun hireDriver(candidateId: String, assignUnitId: String? = null) {
+        _uiState.update { s ->
+            val candidate = s.hirePool.firstOrNull { it.id == candidateId } ?: return@update s
+            if (s.cash < candidate.hireCost) {
+                return@update s.copy(lastToast = "You need $${formatCompact(candidate.hireCost)} to sign ${candidate.name}.")
+            }
+            val targetUnit = assignUnitId?.let { id -> s.fleet.firstOrNull { it.id == id } }
+            val newDriver = candidate.toProfile(assignedUnitId = targetUnit?.id)
+            // Unassign any previous driver who was on targetUnit
+            val updatedDrivers = s.drivers.map { d ->
+                if (targetUnit != null && (d.id == targetUnit.driverId || d.assignedUnitId == targetUnit.id)) {
+                    d.copy(assignedUnitId = null)
+                } else d
+            } + newDriver
+            val updatedFleet = if (targetUnit != null) {
+                s.fleet.map { u ->
+                    if (u.id == targetUnit.id) {
+                        u.copy(driverId = newDriver.id, driverName = newDriver.name, driverFatiguePct = newDriver.fatiguePct)
+                    } else u
+                }
+            } else s.fleet
+            val remainingPool = s.hirePool.filterNot { it.id == candidateId }
+            val nextPool = remainingPool.ifEmpty {
+                DriverSystem.generateHirePool(seed = (System.currentTimeMillis() % 997).toInt(), day = s.gameDay)
+            }
+            val updated = s.copy(
+                cash = s.cash - candidate.hireCost,
+                drivers = updatedDrivers,
+                fleet = updatedFleet,
+                hirePool = nextPool,
+                events = (listOf(
+                    GameEvent(
+                        id = eventIdCounter++,
+                        day = s.gameDay,
+                        hour = s.gameHourFloat.toInt(),
+                        title = "Driver Signed: ${newDriver.name}",
+                        detail = "${candidate.tierLabel} • ${newDriver.traits.joinToString { it.title }} (-$${formatCompact(candidate.hireCost)})",
+                        severity = EventSeverity.SUCCESS,
+                    ),
+                ) + s.events).take(20),
+                sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
+                lastToast = if (targetUnit != null) {
+                    "Hired ${newDriver.name} and assigned to ${targetUnit.callsign}!"
+                } else {
+                    "Hired ${newDriver.name} to Crew Reserve Bench."
+                },
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun refreshHirePool() {
+        _uiState.update { s ->
+            val cost = DriverSystem.AGENCY_REFRESH_COST
+            if (s.cash < cost) {
+                return@update s.copy(lastToast = "Need $${formatCompact(cost)} to refresh recruiting agency.")
+            }
+            val newPool = DriverSystem.generateHirePool(
+                seed = ((System.currentTimeMillis() / 17L) % 9999L).toInt(),
+                day = s.gameDay,
+            )
+            val updated = s.copy(
+                cash = s.cash - cost,
+                hirePool = newPool,
+                sfxEvent = GameSfx.TAP_CLICK to System.nanoTime(),
+                lastToast = "Refreshed driver agency pool (-$${formatCompact(cost)}).",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun trainDriverSkill(driverId: String, skill: DriverSkillType) {
+        _uiState.update { s ->
+            val drv = s.drivers.firstOrNull { it.id == driverId } ?: return@update s
+            val curLv = drv.skillLevel(skill)
+            if (curLv >= DriverSystem.MAX_SKILL_LEVEL) {
+                return@update s.copy(lastToast = "${drv.name} already mastered ${skill.title} (Lv 5).")
+            }
+            val cost = DriverSystem.trainingCost(curLv)
+            if (s.cash < cost) {
+                return@update s.copy(lastToast = "Need $${formatCompact(cost)} for ${skill.title} Lv ${curLv + 1}.")
+            }
+            val upgraded = drv.withSkillUpgraded(skill).copy(xp = drv.xp + 75)
+            val updated = s.copy(
+                cash = s.cash - cost,
+                drivers = s.drivers.map { if (it.id == driverId) upgraded else it },
+                sfxEvent = GameSfx.CASH_EARNED to System.nanoTime(),
+                lastToast = "${drv.name}: ${skill.title} upgraded to Lv ${curLv + 1} (-$${formatCompact(cost)})!",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun obtainDriverPermit(driverId: String, permit: DriverPermit) {
+        _uiState.update { s ->
+            val drv = s.drivers.firstOrNull { it.id == driverId } ?: return@update s
+            if (permit in drv.permits) {
+                return@update s.copy(lastToast = "${drv.name} already holds ${permit.code} endorsement.")
+            }
+            if (s.cash < permit.examFee) {
+                return@update s.copy(lastToast = "Need $${formatCompact(permit.examFee)} for ${permit.title} certification.")
+            }
+            val updatedDriver = drv.copy(
+                permits = drv.permits + permit,
+                xp = drv.xp + 90,
+            )
+            val updated = s.copy(
+                cash = s.cash - permit.examFee,
+                drivers = s.drivers.map { if (it.id == driverId) updatedDriver else it },
+                sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
+                lastToast = "${drv.name} earned ${permit.code} (${permit.title}) endorsement!",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun runDriverTrainingCamp(driverId: String) {
+        _uiState.update { s ->
+            val drv = s.drivers.firstOrNull { it.id == driverId } ?: return@update s
+            val cost = DriverSystem.SIMULATOR_CAMP_COST
+            if (s.cash < cost) {
+                return@update s.copy(lastToast = "Need $${formatCompact(cost)} for Intensive Simulator Camp.")
+            }
+            val updatedDriver = drv.copy(
+                xp = drv.xp + 160,
+                fatiguePct = 5.0,
+            )
+            val updatedFleet = drv.assignedUnitId?.let { uId ->
+                s.fleet.map { u -> if (u.id == uId) u.copy(driverFatiguePct = 5.0, drivingHoursSinceRest = 0.0) else u }
+            } ?: s.fleet
+            val updated = s.copy(
+                cash = s.cash - cost,
+                drivers = s.drivers.map { if (it.id == driverId) updatedDriver else it },
+                fleet = updatedFleet,
+                sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
+                lastToast = "${drv.name} completed Simulator Camp: +160 XP & HOS fatigue reset!",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun assignDriverToUnit(driverId: String, unitId: String?) {
+        _uiState.update { s ->
+            val drv = s.drivers.firstOrNull { it.id == driverId } ?: return@update s
+            if (drv.assignedUnitId == unitId) return@update s
+            val oldUnit = drv.assignedUnitId?.let { id -> s.fleet.firstOrNull { it.id == id } }
+            if (oldUnit != null && (oldUnit.status == UnitStatus.EN_ROUTE || oldUnit.status == UnitStatus.DELAYED)) {
+                return@update s.copy(lastToast = "Wait until ${oldUnit.callsign} finishes its delivery before reassigning ${drv.name}.")
+            }
+            val targetUnit = unitId?.let { id -> s.fleet.firstOrNull { it.id == id } }
+            if (targetUnit != null && (targetUnit.status == UnitStatus.EN_ROUTE || targetUnit.status == UnitStatus.DELAYED)) {
+                return@update s.copy(lastToast = "${targetUnit.callsign} is currently in transit.")
+            }
+            val displacedDriver = targetUnit?.let { tu -> s.driverForUnit(tu) }
+            val updatedDrivers = s.drivers.map { d ->
+                when (d.id) {
+                    drv.id -> d.copy(assignedUnitId = targetUnit?.id)
+                    displacedDriver?.id -> d.copy(assignedUnitId = oldUnit?.id)
+                    else -> d
+                }
+            }
+            val updatedFleet = s.fleet.map { u ->
+                when (u.id) {
+                    targetUnit?.id -> u.copy(
+                        driverId = drv.id,
+                        driverName = drv.name,
+                        driverFatiguePct = drv.fatiguePct,
+                    )
+                    oldUnit?.id -> if (displacedDriver != null) {
+                        u.copy(
+                            driverId = displacedDriver.id,
+                            driverName = displacedDriver.name,
+                            driverFatiguePct = displacedDriver.fatiguePct,
+                        )
+                    } else {
+                        u.copy(driverId = "", driverName = "Reserve Pending")
+                    }
+                    else -> u
+                }
+            }
+            val updated = s.copy(
+                drivers = updatedDrivers,
+                fleet = updatedFleet,
+                sfxEvent = GameSfx.TAP_CLICK to System.nanoTime(),
+                lastToast = if (targetUnit != null) {
+                    "Assigned ${drv.name} to ${targetUnit.callsign}."
+                } else {
+                    "Moved ${drv.name} to crew reserve bench."
+                },
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun restDriverById(driverId: String) {
+        _uiState.update { s ->
+            val drv = s.drivers.firstOrNull { it.id == driverId } ?: return@update s
+            val assignedUnitId = drv.assignedUnitId
+            if (assignedUnitId != null) {
+                val unit = s.fleet.firstOrNull { it.id == assignedUnitId }
+                if (unit != null) {
+                    val isEnRoute = unit.assignment != null
+                    val restHours = if (isEnRoute) 3.5 else 2.0
+                    val updatedFleet = s.fleet.map {
+                        if (it.id == unit.id) {
+                            it.copy(
+                                status = UnitStatus.RESTING,
+                                operationalState = OperationalState.RESTING,
+                                currentSpeedKmh = 0.0,
+                                targetSpeedKmh = 0.0,
+                                engineRunning = false,
+                                statusTimerHours = restHours,
+                            )
+                        } else it
+                    }
+                    val updated = s.copy(
+                        fleet = updatedFleet,
+                        lastToast = "${drv.name} started a ${restHours}h HOS rest cycle.",
+                    )
+                    saveStore.save(updated)
+                    return@update updated
+                }
+            }
+            val updated = s.copy(
+                drivers = s.drivers.map { if (it.id == driverId) it.copy(fatiguePct = 4.0) else it },
+                lastToast = "${drv.name} rested on reserve bench (4% fatigue).",
             )
             saveStore.save(updated)
             updated

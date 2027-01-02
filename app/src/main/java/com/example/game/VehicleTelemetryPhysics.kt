@@ -82,12 +82,15 @@ object VehicleTelemetryPhysics {
         asg: ActiveAssignment,
         elapsedSimSeconds: Double,
         inStorm: Boolean,
+        hourOfDay: Double = 12.0,
+        driver: DriverProfile? = null,
     ): Double {
         val cruise = unit.cruiseSpeedKmh.coerceAtLeast(10.0)
         val progress = asg.progress.toDouble().coerceIn(0.0, 1.0)
         val fatigueFactor = if (unit.driverFatiguePct > 78.0) 0.84 else 1.0
         val condFactor = if (unit.conditionPct < 45.0) 0.82 else 1.0
         val weatherFactor = if (inStorm) 0.62 else 1.0
+        val driverSpeedMult = DriverSystem.speedMultiplier(driver, hourOfDay, inStorm)
 
         // Deterministic per-unit phase so fleet vehicles don't all pulse identically
         val unitSeed = (unit.id.hashCode() and 0xFF).toDouble() * 0.17
@@ -124,9 +127,9 @@ object VehicleTelemetryPhysics {
             1.0
         }
 
-        return (cruise * fatigueFactor * condFactor * weatherFactor * dynamicMult *
+        return (cruise * driverSpeedMult * fatigueFactor * condFactor * weatherFactor * dynamicMult *
             departureFactor * approachFactor * trafficDip)
-            .coerceIn(0.0, cruise * 1.12)
+            .coerceIn(0.0, cruise * 1.24)
     }
 
     /**
