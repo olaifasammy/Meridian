@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsBoat
@@ -246,7 +247,7 @@ fun VehicleGpsInspector(
                     Brush.verticalGradient(
                         0.0f to Color(0xF5122038),
                         0.35f to Color(0xFA0B1424),
-                        1.0f to Color(0xFF060B15),
+                        1.0f to Color(0xFF11151C),
                     ),
                 )
                 .border(
@@ -388,7 +389,7 @@ fun VehicleGpsInspector(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(if (audioOnNow) unit.mode.accent.copy(alpha = 0.2f) else Color(0xFF141E30))
+                                .background(if (audioOnNow) unit.mode.accent.copy(alpha = 0.2f) else Color(0xFF1F2631))
                                 .border(1.dp, if (audioOnNow) unit.mode.accent else HairlineBorder, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -413,7 +414,7 @@ fun VehicleGpsInspector(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF141E30))
+                                .background(Color(0xFF1F2631))
                                 .border(1.dp, HairlineBorder, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -466,9 +467,9 @@ fun VehicleGpsInspector(
                             .clip(RoundedCornerShape(12.dp))
                             .background(
                                 Brush.horizontalGradient(
-                                    0.0f to Color(0xFF0A1424),
-                                    0.55f to Color(0xFF0E1B31),
-                                    1.0f to Color(0xFF08101E),
+                                    0.0f to Color(0xFF141922),
+                                    0.55f to Color(0xFF181D25),
+                                    1.0f to Color(0xFF141922),
                                 ),
                             )
                             .border(1.dp, unit.mode.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
@@ -485,7 +486,7 @@ fun VehicleGpsInspector(
                                 .width(114.dp)
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF040912))
+                                .background(Color(0xFF0F1319))
                                 .border(1.dp, HairlineBorder, RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.BottomCenter,
                         ) {
@@ -642,11 +643,14 @@ fun VehicleGpsInspector(
                                     fontSize = 10.sp,
                                 ),
                             )
-                            Spacer(Modifier.height(2.dp))
-                            RouteTrackGraphic(
-                                accent = unit.mode.accent,
-                                modifier = Modifier.fillMaxWidth(),
+                            Spacer(Modifier.height(3.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = "to",
+                                tint = unit.mode.accent,
+                                modifier = Modifier.size(16.dp),
                             )
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = "${(asg.progress * 100).toInt()}%  •  ${String.format(Locale.US, "%.0f", remainingKm)} km left",
                                 style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp),

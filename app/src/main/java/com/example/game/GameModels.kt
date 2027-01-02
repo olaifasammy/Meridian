@@ -647,6 +647,10 @@ data class MeridianUiState(
     val cash: Double = 148_500.0,
     val gold: Int = 75,
     val loanDebt: Double = 0.0,
+    val loans: List<LoanFacility> = emptyList(),
+    val savingsBalance: Double = 0.0,
+    val savingsInterestEarned: Double = 0.0,
+    val ledger: List<FinanceTransaction> = emptyList(),
     val dieselPrice: Double = 1.62,
     val jetFuelPrice: Double = 0.94,
     val dieselHistory: List<Float> = listOf(1.54f, 1.56f, 1.59f, 1.58f, 1.61f, 1.64f, 1.62f),
@@ -656,6 +660,8 @@ data class MeridianUiState(
     val totalMaintenanceExpense: Double = 0.0,
     val totalPayrollExpense: Double = 0.0,
     val totalInterestExpense: Double = 0.0,
+    val totalCapexExpense: Double = 0.0,
+    val totalPermitExpense: Double = 0.0,
     val totalCo2Tons: Double = 0.0,
     val reputationXp: Int = 0,
     val totalDeliveries: Int = 0,
@@ -709,8 +715,8 @@ data class MeridianUiState(
     val onTimeRatePct: Int
         get() = if (totalDeliveries == 0) 100 else ((onTimeDeliveries * 100) / totalDeliveries).coerceIn(0, 100)
     val totalExpenses: Double
-        get() = totalFuelExpense + totalMaintenanceExpense + totalPayrollExpense + totalInterestExpense
-    val netOperatingProfit: Double get() = totalRevenue - totalExpenses
+        get() = totalFuelExpense + totalMaintenanceExpense + totalPayrollExpense + totalInterestExpense + totalPermitExpense
+    val netOperatingProfit: Double get() = totalRevenue + savingsInterestEarned - totalExpenses
     val fleetBookValue: Double
         get() = fleet.sumOf { unit ->
             val base = WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }?.purchasePrice ?: 50_000.0
@@ -730,10 +736,14 @@ data class MeridianUiState(
             ?: drivers.firstOrNull { it.name == unit.driverName }
     val benchDrivers: List<DriverProfile>
         get() = drivers.filter { it.assignedUnitId == null }
-    val netWorth: Double get() = cash + fleetBookValue + trailerBookValue - loanDebt
-    val creditLimit: Double get() = (250_000.0 + (reputationLevel - 1) * 180_000.0 + fleetBookValue * 0.4)
+    val creditReport: CreditScoreReport get() = FinanceSystem.evaluateCredit(this)
+    val totalDailyLoanPayment: Double get() = loans.sumOf { it.dailyTotalDue }
+    val totalDailyInterestDue: Double get() = if (loans.isNotEmpty()) loans.sumOf { it.dailyInterest } else loanDebt * 0.015
+    val netWorth: Double get() = cash + savingsBalance + fleetBookValue + trailerBookValue - loanDebt
+    val creditLimit: Double get() = creditReport.maxLimit
     val divisionFleet: List<FleetUnit> get() = fleet.filter { it.mode == activeDivision }
     val divisionContracts: List<ContractOffer> get() = contracts.filter { it.mode == activeDivision }
+    val divisionOpenedRoutes: List<OpenedRoute> get() = openedRoutes.filter { it.mode == activeDivision }
     val divisionActiveCount: Int
         get() = divisionFleet.count { it.status == UnitStatus.EN_ROUTE || it.status == UnitStatus.DELAYED }
     val divisionBookValue: Double

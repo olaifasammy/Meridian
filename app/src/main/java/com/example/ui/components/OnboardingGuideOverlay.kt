@@ -119,7 +119,7 @@ fun WelcomeCommanderDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xFF070E1B))
+                    .background(Color(0xFF12161D))
                     .border(1.5.dp, SignalEmerald.copy(alpha = 0.65f), RoundedCornerShape(20.dp)),
             ) {
             Box(
@@ -138,8 +138,8 @@ fun WelcomeCommanderDialog(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color(0x55060B15),
-                                1.0f to Color(0xFF070E1B),
+                                0.0f to Color(0x5511151C),
+                                1.0f to Color(0xFF12161D),
                             ),
                         ),
                 )

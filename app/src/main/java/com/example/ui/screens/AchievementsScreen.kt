@@ -155,7 +155,7 @@ fun AchievementsScreen(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color(0xFF101B2E),
+                            0.0f to Color(0xFF1F2631),
                             0.65f to ShowroomSurface,
                             1.0f to ShowroomAbyss,
                         ),
@@ -406,7 +406,7 @@ private fun EndlessMissionCard(
     )
     val accent = if (mission.isReadyToClaim) GoldHighlight else mission.accent
     val borderColor = if (mission.isReadyToClaim) GoldHighlight.copy(alpha = 0.78f) else ShowroomHairlineStrong
-    val cardBg = if (mission.isReadyToClaim) Color(0xFF131D2B) else ShowroomElevated
+    val cardBg = if (mission.isReadyToClaim) Color(0xFF1F2631) else ShowroomElevated
 
     Surface(
         shape = RoundedCornerShape(16.dp),

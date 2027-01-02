@@ -142,7 +142,7 @@ fun SplashWelcomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color(0x99060E1E))
+                    .background(Color(0x9911151C))
                     .border(1.dp, SignalEmerald.copy(alpha = 0.55f), CircleShape)
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
@@ -174,7 +174,7 @@ fun SplashWelcomeScreen(
                         .size(46.dp)
                         .clip(CircleShape)
                         .border(2.dp, HighwayAmber, CircleShape)
-                        .background(Color(0xFF0A1426)),
+                        .background(Color(0xFF141922)),
                     contentAlignment = Alignment.Center,
                 ) {
                     MeridianAsyncImage(
@@ -245,7 +245,7 @@ fun SplashWelcomeScreen(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF0A1426))
+                                    .background(Color(0xFF141922))
                                     .border(1.5.dp, savedLogo.accent, CircleShape)
                                     .padding(2.dp),
                                 contentAlignment = Alignment.Center,

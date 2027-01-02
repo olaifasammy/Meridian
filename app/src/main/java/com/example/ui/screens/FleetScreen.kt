@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sell
@@ -215,6 +216,11 @@ fun FleetScreen(
     onBuildChargingStation: (com.example.game.Hub) -> Unit = {},
     onTakeLoan: (Double) -> Unit = {},
     onRepayLoan: (Double) -> Unit = {},
+    onOpenBankLoan: (String, Double, Int) -> Unit = { _, _, _ -> },
+    onRepayLoanFacility: (String, Double) -> Unit = { _, _ -> },
+    onToggleLoanAutoPay: (String) -> Unit = {},
+    onDepositSavings: (Double) -> Unit = {},
+    onWithdrawSavings: (Double) -> Unit = {},
     onRegisterVehicle: (String, String?) -> Unit = { _, _ -> },
     onBuyPermit: (String, String, Double) -> Unit = { _, _, _ -> },
     onEnableBorderPreClearance: () -> Unit = {},
@@ -286,7 +292,7 @@ fun FleetScreen(
             )
 
             GarageView.DETAILS -> {
-                val activeList = if (divisionFleet.isNotEmpty()) divisionFleet else uiState.fleet
+                val activeList = divisionFleet
                 val currentIdx = activeList.indexOfFirst { it.id == selectedUnitId }.coerceAtLeast(0)
                 val unit = activeList.getOrNull(currentIdx)
                 if (unit == null) {
@@ -310,8 +316,7 @@ fun FleetScreen(
                         onBack = { view = GarageView.LIST },
                         onSchedule = onGoToContracts,
                         onOpenGps = { onInspectGps(unit.id) },
-                        onCheckA = { pendingCheckA = unit },
-                        onRequestCheckD = { showCheckDConfirm = unit },
+                        onOpenMaintenance = { view = GarageView.MAINTENANCE_BOOK },
                         onRestDriver = { onRestDriver(unit.id) },
                         onInspectDriver = { unitDriver?.id?.let(onInspectDriver) },
                         onUpdateLivery = { livIdx -> onUpdateLivery(unit.id, livIdx) },
@@ -346,7 +351,7 @@ fun FleetScreen(
             )
 
             GarageView.LIVERY_STUDIO -> GarageLiveryStudio(
-                divisionFleet = divisionFleet.ifEmpty { uiState.fleet },
+                divisionFleet = divisionFleet,
                 initialUnitId = selectedUnitId,
                 initialTab = initialWorkshopTab,
                 currentCash = uiState.cash,
@@ -381,7 +386,7 @@ fun FleetScreen(
             GarageView.HUBS_MARKET -> Column(modifier = Modifier.fillMaxSize()) {
                 HqSubHeader(
                     title = "Hubs & Route Network",
-                    subtitle = "${uiState.unlockedHubCodes.size} OWNED HUBS • ${uiState.openedRoutes.size} ROUTES OPEN",
+                    subtitle = "${uiState.unlockedHubCodes.size} OWNED HUBS • ${uiState.divisionOpenedRoutes.size} ROUTES OPEN",
                     accent = activeDiv.accent,
                     onBack = { view = GarageView.TERMINALS_HUBS },
                 )
@@ -398,8 +403,11 @@ fun FleetScreen(
 
             GarageView.HQ_FINANCE -> HqFinanceHubScreen(
                 uiState = uiState,
-                onTakeLoan = onTakeLoan,
-                onRepayLoan = onRepayLoan,
+                onOpenBankLoan = onOpenBankLoan,
+                onRepayLoanFacility = onRepayLoanFacility,
+                onToggleLoanAutoPay = onToggleLoanAutoPay,
+                onDepositSavings = onDepositSavings,
+                onWithdrawSavings = onWithdrawSavings,
                 onRequestReset = onRequestReset,
                 onBack = { view = GarageView.HUB },
             )
@@ -428,7 +436,7 @@ fun FleetScreen(
     unitToSell?.let { unit ->
         AlertDialog(
             onDismissRequest = { unitToSell = null },
-            containerColor = Color(0xFF0E182A),
+            containerColor = Color(0xFF181D25),
             title = {
                 Text(
                     "Sell ${unit.callsign}?",
@@ -466,7 +474,7 @@ fun FleetScreen(
         val cashCost = (unit.effectivePurchasePrice * 0.095).roundToInt().toDouble()
         AlertDialog(
             onDismissRequest = { showCheckDConfirm = null },
-            containerColor = Color(0xFF0E182A),
+            containerColor = Color(0xFF181D25),
             title = {
                 Text(
                     "Check D Overhaul — ${unit.callsign}",
@@ -575,21 +583,29 @@ private fun GarageHubLanding(
     val activeDiv = uiState.activeDivision
     val avgWear = if (divisionFleet.isEmpty()) 0.0 else divisionFleet.map { it.wearPct }.average()
     val alerts = divisionFleet.count { it.wearPct > 35.0 || it.status == UnitStatus.BROKEN_DOWN }
+    val idleCount = divisionFleet.count { it.status == UnitStatus.IDLE }
+    val govFlaggedCount = remember(divisionFleet, uiState.drivers) {
+        divisionFleet.count { unit ->
+            val dot = DotAndRoadsideSystem.evaluateDotStatus(unit, uiState.driverForUnit(unit))
+            !unit.isGovRegistered || dot != DotStatus.COMPLIANT || unit.dotViolationsCount > 0
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 16.dp),
     ) {
-        // Playrion-style atmospheric Garage Hero Banner
+        // Slim mature Depot Header Banner
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1.9f),
+                .height(98.dp),
         ) {
             MeridianAsyncImage(
                 modelRes = activeDiv.imageRes,
-                contentDescription = "${activeDiv.shortLabel} Garage",
+                contentDescription = "${activeDiv.shortLabel} Depot",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -598,61 +614,68 @@ private fun GarageHubLanding(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color(0x44050B16),
-                            0.5f to Color(0x99060E1E),
+                            0.0f to Color(0x660E1218),
+                            0.55f to Color(0xB811151C),
                             1.0f to ObsidianCanvas,
                         ),
                     ),
             )
-            // Gold accent stripe like Playrion top header
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(2.dp)
-                    .background(activeDiv.accent),
+                    .height(1.dp)
+                    .background(HairlineBorder),
             )
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = when (activeDiv) {
-                        TransportMode.ROAD -> "TRUCK GARAGE"
+                        TransportMode.ROAD -> "TRUCK DEPOT"
                         TransportMode.SEA -> "MARITIME DRYDOCK"
                         TransportMode.AIR -> "AIRCRAFT HANGAR"
                     },
                     fontFamily = SpaceGroteskFont,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    letterSpacing = 1.4.sp,
+                    fontSize = 20.sp,
+                    letterSpacing = 1.sp,
                     color = InkWhite,
                 )
                 Text(
-                    text = "${divisionFleet.size} UNITS  •  VALUE $${formatCompact(uiState.divisionBookValue)}  •  AVG WEAR ${String.format(Locale.US, "%.1f", avgWear)}%",
-                    style = MonoSmall.copy(color = activeDiv.accent, fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
+                    text = "VALUE $${formatCompact(uiState.divisionBookValue)}  •  AVG WEAR ${String.format(Locale.US, "%.1f", avgWear)}%  •  ${uiState.divisionActiveCount} EN ROUTE",
+                    style = MonoSmall.copy(color = activeDiv.accent, fontWeight = FontWeight.Bold, fontSize = 9.sp),
                 )
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-
-        // 4 Iconic Playrion Garage Module Tiles (2×2 Grid tailored for portrait mobile)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // Section 1: Fleet Operations
+            Text(
+                text = "FLEET OPERATIONS",
+                style = MonoSmall.copy(
+                    color = InkMuted,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    letterSpacing = 0.8.sp,
+                ),
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 GarageModuleTile(
                     title = "My Fleet",
-                    subtitle = "${divisionFleet.size} owned",
+                    subtitle = "Roster & specs",
                     imageRes = when (activeDiv) {
                         TransportMode.ROAD -> R.drawable.img_trailers_logistics_bay_1798679022697
                         TransportMode.SEA -> R.drawable.img_fleet_ship
@@ -665,8 +688,8 @@ private fun GarageHubLanding(
                     modifier = Modifier.weight(1f),
                 )
                 GarageModuleTile(
-                    title = "Acquisition",
-                    subtitle = "Dealerships",
+                    title = "Dealerships",
+                    subtitle = "Buy rigs & trailers",
                     imageRes = when (activeDiv) {
                         TransportMode.ROAD -> R.drawable.truck_volvo_fh16_studio_1798678369868
                         TransportMode.SEA -> R.drawable.img_fleet_ship
@@ -679,17 +702,16 @@ private fun GarageHubLanding(
                     modifier = Modifier.weight(1f),
                 )
             }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 GarageModuleTile(
                     title = "Maintenance",
-                    subtitle = "Check A / D book",
+                    subtitle = "Checks & repairs",
                     imageRes = R.drawable.part_engine_v8,
                     accent = SignalEmerald,
-                    badge = if (alerts > 0) "$alerts!" else null,
+                    badge = if (alerts > 0) "$alerts due" else null,
                     badgeColor = CriticalCoral,
                     testTagName = "garage_tile_maintenance",
                     onClick = onOpenMaintenance,
@@ -697,9 +719,9 @@ private fun GarageHubLanding(
                 )
                 GarageModuleTile(
                     title = "Workshop Bay",
-                    subtitle = "Parts, paint & plates",
-                    imageRes = R.drawable.part_chassis_frame,
-                    accent = Color(0xFFB388FF),
+                    subtitle = "Parts, paint & ID",
+                    imageRes = R.drawable.img_parts_powertrain_studio_1798679022006,
+                    accent = MaritimeCyan,
                     badge = null,
                     testTagName = "garage_tile_livery",
                     onClick = onOpenLivery,
@@ -707,14 +729,27 @@ private fun GarageHubLanding(
                 )
             }
 
+            Spacer(Modifier.height(2.dp))
+
+            // Section 2: Company HQ
+            Text(
+                text = "COMPANY HQ",
+                style = MonoSmall.copy(
+                    color = InkMuted,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    letterSpacing = 0.8.sp,
+                ),
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 GarageModuleTile(
-                    title = "Terminal & Hubs",
-                    subtitle = "${uiState.unlockedHubCodes.size} owned",
-                    imageRes = R.drawable.world_gov_center,
+                    title = "Terminals & Hubs",
+                    subtitle = "Bases & fuel bays",
+                    imageRes = R.drawable.img_terminal_hub_1798665311660,
                     accent = MaritimeCyan,
                     badge = "${uiState.unlockedHubCodes.size}",
                     testTagName = "hq_tile_terminals",
@@ -723,29 +758,25 @@ private fun GarageHubLanding(
                 )
                 GarageModuleTile(
                     title = "Finance",
-                    subtitle = "Sheet, cash, banks",
-                    imageRes = R.drawable.img_trailers_logistics_bay_1798679022697,
+                    subtitle = "Ledger & loans",
+                    imageRes = R.drawable.img_hq_finance_1798912986448,
                     accent = SignalEmerald,
-                    badge = null,
+                    badge = if (uiState.loanDebt > 0) "LOAN" else null,
+                    badgeColor = HighwayAmber,
                     testTagName = "hq_tile_finance",
                     onClick = onOpenFinance,
                     modifier = Modifier.weight(1f),
                 )
             }
-
-            val govFlaggedCount = uiState.fleet.count { unit ->
-                val dot = DotAndRoadsideSystem.evaluateDotStatus(unit, uiState.driverForUnit(unit))
-                !unit.isGovRegistered || dot != DotStatus.COMPLIANT || unit.dotViolationsCount > 0
-            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 GarageModuleTile(
                     title = "Crew & Academy",
-                    subtitle = "${uiState.drivers.size} crew • Hire & train",
+                    subtitle = "Hire, permits & skills",
                     imageRes = R.drawable.img_driver_crew_portrait_1798679020914,
-                    accent = Color(0xFFB388FF),
+                    accent = MaritimeCyan,
                     badge = "${uiState.drivers.size}",
                     testTagName = "hq_tile_crew_academy",
                     onClick = onOpenCrewAcademy,
@@ -753,36 +784,59 @@ private fun GarageHubLanding(
                 )
                 GarageModuleTile(
                     title = "Regulation Depot",
-                    subtitle = "Plates & DOT flags",
+                    subtitle = "Plates & DOT status",
                     imageRes = R.drawable.world_gov_center,
-                    accent = Color(0xFFE879F9),
-                    badge = if (govFlaggedCount > 0) "$govFlaggedCount!" else null,
+                    accent = HighwayAmber,
+                    badge = if (govFlaggedCount > 0) "$govFlaggedCount due" else null,
                     badgeColor = CriticalCoral,
                     testTagName = "hq_tile_regulation",
                     onClick = onOpenRegulation,
                     modifier = Modifier.weight(1f),
                 )
             }
-        }
 
-        Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(4.dp))
 
-        // Quick Operational Summary Strip below tiles
-        GameSectionStrip(
-            title = "Division Readiness",
-            accent = activeDiv.accent,
-            trailing = "${divisionFleet.count { it.status == UnitStatus.IDLE }} IDLE",
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            MiniGarageStat("EN ROUTE", "${uiState.divisionActiveCount}", SignalEmerald)
-            MiniGarageStat("DELIVERIES", "${uiState.divisionDeliveries}", InkWhite)
-            MiniGarageStat("PROFIT", "$${formatCompact(uiState.divisionLifetimeProfit)}", if (uiState.divisionLifetimeProfit >= 0) SignalEmerald else CriticalCoral)
-            MiniGarageStat("ALERTS", "$alerts", if (alerts > 0) CriticalCoral else InkMuted)
+            // Compact non-repetitive Division Summary card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF141922))
+                    .border(1.dp, HairlineBorder, RoundedCornerShape(10.dp)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF1F2631))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "PERFORMANCE SUMMARY",
+                        style = MonoSmall.copy(color = InkSecondary, fontWeight = FontWeight.Bold, fontSize = 8.5.sp, letterSpacing = 0.7.sp),
+                    )
+                    Text(
+                        text = activeDiv.shortLabel.uppercase(Locale.US),
+                        style = MonoSmall.copy(color = activeDiv.accent, fontWeight = FontWeight.Bold, fontSize = 8.5.sp),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    MiniGarageStat("IDLE UNITS", "$idleCount", if (idleCount > 0) HighwayAmber else InkMuted)
+                    MiniGarageStat("DELIVERIES", "${uiState.divisionDeliveries}", InkWhite)
+                    MiniGarageStat(
+                        "NET PROFIT",
+                        "$${formatCompact(uiState.divisionLifetimeProfit)}",
+                        if (uiState.divisionLifetimeProfit >= 0) SignalEmerald else CriticalCoral,
+                    )
+                }
+            }
         }
     }
 }
@@ -799,100 +853,105 @@ private fun GarageModuleTile(
     modifier: Modifier = Modifier,
     badgeColor: Color = accent,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
-            .height(156.dp)
+            .height(98.dp)
             .clip(shape)
-            .background(Color(0xFF07111F))
-            .border(1.4.dp, accent.copy(alpha = 0.60f), shape)
+            .background(Color(0xFF141922))
+            .border(1.dp, HairlineBorder, shape)
             .clickable(onClick = onClick)
             .testTag(testTagName),
     ) {
-        // Full-bleed photorealistic studio image
         MeridianAsyncImage(
             modelRes = imageRes,
             contentDescription = title,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
-        // Rich dark bottom gradient scrim so typography pops effortlessly
+        // Smooth matte graphite scrim for crisp legible text directly on photo
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0x28050B16),
-                        0.45f to Color(0x55060E1E),
-                        0.76f to Color(0xCE060D1A),
-                        1.0f to Color(0xF5040811),
+                        0.0f to Color(0x380E1218),
+                        0.45f to Color(0x9A11151C),
+                        1.0f to Color(0xF00E1218),
                     ),
                 ),
         )
-        // Top metallic accent strip
+        // Subtle 2dp accent hairline along top edge
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(3.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        0.0f to accent.copy(alpha = 0.2f),
-                        0.5f to accent,
-                        1.0f to accent.copy(alpha = 0.2f),
-                    ),
-                ),
+                .height(2.dp)
+                .background(accent.copy(alpha = 0.72f)),
         )
 
         if (badge != null) {
+            val isAlert = badgeColor == CriticalCoral || badgeColor == HighwayAmber
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .clip(CircleShape)
-                    .background(badgeColor)
-                    .border(1.dp, Color(0xAAFFFFFF), CircleShape)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .padding(7.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (isAlert) badgeColor else Color(0xCC141922))
+                    .border(
+                        width = 0.8.dp,
+                        color = if (isAlert) badgeColor else accent.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(5.dp),
+                    )
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(
                     text = badge,
-                    style = MonoSmall.copy(color = InkDark, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp),
+                    style = MonoSmall.copy(
+                        color = if (isAlert) InkDark else InkWhite,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 8.5.sp,
+                    ),
                 )
             }
         }
 
-        Column(
+        Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        Brush.verticalGradient(listOf(Color(0xFFEAF2FB), Color(0xFFB7CAE0))),
-                    )
-                    .padding(vertical = 5.dp),
-                contentAlignment = Alignment.Center,
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 Text(
-                    text = title.uppercase(Locale.US),
+                    text = title,
                     fontFamily = SpaceGroteskFont,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 11.5.sp,
-                    letterSpacing = 0.6.sp,
-                    color = InkDark,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp,
+                    color = InkWhite,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MonoSmall.copy(
+                        color = InkSecondary,
+                        fontSize = 8.6.sp,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = subtitle,
-                style = MonoSmall.copy(color = InkWhite.copy(alpha = 0.88f), fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = accent.copy(alpha = 0.85f),
+                modifier = Modifier.size(16.dp),
             )
         }
     }
@@ -931,7 +990,7 @@ private fun GarageFleetTable(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0A1629))
+                .background(Color(0xFF141922))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -957,7 +1016,7 @@ private fun GarageFleetTable(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF142A4A))
+                .background(Color(0xFF1F2631))
                 .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -992,20 +1051,36 @@ private fun GarageFleetTable(
                         unit.wearPct < 45 -> HighwayAmber
                         else -> CriticalCoral
                     }
+                    val statusStripe = when (unit.effectiveOperationalState) {
+                        OperationalState.BREAKDOWN, OperationalState.OVERSPEEDING -> CriticalCoral
+                        OperationalState.DELAYED, OperationalState.CRAWLING, OperationalState.LOADING, OperationalState.OFFLOADING -> HighwayAmber
+                        else -> if (unit.wearPct >= 45) CriticalCoral else SignalEmerald
+                    }
                     val tpl = templatesById[unit.templateId]
                     val liveryColor = resolveLiveryAccent(unit.liveryIndex, activeDiv.accent)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (idx % 2 == 0) Color(0xFF0B1424) else Color(0xFF101D33))
+                            .background(if (idx % 2 == 0) Color(0xFF141922) else Color(0xFF181D25))
                             .clickable { onSelectUnit(unit.id) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .padding(end = 12.dp)
                             .testTag("fleet_row_${unit.callsign}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // Subtle left operational status stripe
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(54.dp)
+                                .background(statusStripe.copy(alpha = 0.85f)),
+                        )
+                        Spacer(Modifier.width(9.dp))
+
                         // Manufacturer Logo + Livery Ring + Model / Callsign
                         Row(
-                            modifier = Modifier.weight(1.65f),
+                            modifier = Modifier
+                                .weight(1.65f)
+                                .padding(vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -1014,19 +1089,19 @@ private fun GarageFleetTable(
                                 size = 30.dp,
                                 ringColor = liveryColor,
                             )
-                            Column {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(
                                     text = unit.modelName,
                                     fontFamily = SpaceGroteskFont,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
                                     color = InkWhite,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = "${unit.callsign} • ${unit.resolvedEquipment.shortLabel} • ${unit.payloadTons.toInt()}t",
-                                    style = MonoSmall.copy(color = unit.resolvedEquipment.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                    style = MonoSmall.copy(color = InkMuted, fontSize = 8.8.sp, fontWeight = FontWeight.Medium),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1036,66 +1111,56 @@ private fun GarageFleetTable(
                         // Hub Code
                         Text(
                             text = unit.currentHubCode,
-                            style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                            style = MonoSmall.copy(color = InkSecondary, fontWeight = FontWeight.Bold, fontSize = 10.sp),
                             modifier = Modifier.width(42.dp),
                         )
 
-                        // Utilization bar (Playrion green bar)
-                        Box(
+                        // Sleek utilization bar
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(end = 8.dp)
-                                .height(16.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF060C18))
-                                .border(1.dp, HairlineBorder, RoundedCornerShape(8.dp)),
-                            contentAlignment = Alignment.CenterStart,
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            if (unit.utilizationPct > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth((unit.utilizationPct / 100f).coerceIn(0.08f, 1f))
-                                        .height(16.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (unit.status == UnitStatus.BROKEN_DOWN) CriticalCoral else SignalEmerald),
-                                )
-                            }
                             Text(
                                 text = "${unit.utilizationPct}%",
-                                style = MonoSmall.copy(
-                                    color = if (unit.utilizationPct > 45) InkDark else InkWhite,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 8.5.sp,
-                                ),
-                                modifier = Modifier.align(Alignment.Center),
+                                style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 9.sp),
                             )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF0E1218)),
+                            ) {
+                                if (unit.utilizationPct > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth((unit.utilizationPct / 100f).coerceIn(0.06f, 1f))
+                                            .height(5.dp)
+                                            .clip(CircleShape)
+                                            .background(if (unit.status == UnitStatus.BROKEN_DOWN) CriticalCoral else SignalEmerald),
+                                    )
+                                }
+                            }
                         }
 
                         // Wear %
                         Text(
                             text = "${String.format(Locale.US, "%.1f", unit.wearPct)}%",
                             style = MonoSmall.copy(color = wearColor, fontWeight = FontWeight.Bold, fontSize = 10.sp),
-                            modifier = Modifier.width(48.dp),
+                            modifier = Modifier.width(44.dp),
                         )
 
-                        // Details Chevron
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(Color(0xFF213B63))
-                                .border(1.dp, StrongBorder, RoundedCornerShape(7.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = "View details",
-                                tint = InkWhite,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
+                        // Clean quiet chevron (no heavy button box)
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "View details",
+                            tint = InkMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
-                    HorizontalDivider(color = HairlineBorder.copy(alpha = 0.4f))
+                    HorizontalDivider(color = HairlineBorder.copy(alpha = 0.55f), thickness = 0.7.dp)
                 }
             }
         }
@@ -1104,7 +1169,7 @@ private fun GarageFleetTable(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0A1629))
+                .background(Color(0xFF141922))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1119,8 +1184,8 @@ private fun GarageFleetTable(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = activeDiv.accent,
                     unfocusedBorderColor = HairlineBorder,
-                    focusedContainerColor = Color(0xFF060C18),
-                    unfocusedContainerColor = Color(0xFF060C18),
+                    focusedContainerColor = Color(0xFF11151C),
+                    unfocusedContainerColor = Color(0xFF11151C),
                 ),
                 modifier = Modifier
                     .weight(1f)
@@ -1131,7 +1196,7 @@ private fun GarageFleetTable(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF152946))
+                    .background(Color(0xFF232B38))
                     .border(1.dp, StrongBorder, RoundedCornerShape(10.dp))
                     .clickable {
                         val nextIdx = (availableHubs.indexOf(hubFilter) + 1) % availableHubs.size
@@ -1147,7 +1212,7 @@ private fun GarageFleetTable(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF152946))
+                    .background(Color(0xFF232B38))
                     .border(1.dp, activeDiv.accent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                     .clickable {
                         val vals = FleetSort.entries
@@ -1176,8 +1241,7 @@ private fun GarageUnitDetails(
     onBack: () -> Unit,
     onSchedule: () -> Unit,
     onOpenGps: () -> Unit,
-    onCheckA: () -> Unit,
-    onRequestCheckD: () -> Unit,
+    onOpenMaintenance: () -> Unit,
     onRestDriver: () -> Unit,
     onInspectDriver: () -> Unit,
     onUpdateLivery: (Int) -> Unit,
@@ -1192,11 +1256,6 @@ private fun GarageUnitDetails(
         unit.wearPct < 45 -> HighwayAmber
         else -> CriticalCoral
     }
-    val checkACost = ((unit.wearPct * when (unit.mode) {
-        TransportMode.ROAD -> 95.0
-        TransportMode.SEA -> 310.0
-        TransportMode.AIR -> 460.0
-    }) + 450.0).roundToInt().toDouble()
 
     val tpl = WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }
     var showDetailXray by remember(unit.id, unit.mode) { mutableStateOf(unit.mode == TransportMode.ROAD) }
@@ -1230,6 +1289,8 @@ private fun GarageUnitDetails(
         )
     }
 
+    var actionsMenuOpen by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1239,7 +1300,7 @@ private fun GarageUnitDetails(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0A1629))
+                .background(Color(0xFF141922))
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1255,20 +1316,95 @@ private fun GarageUnitDetails(
                 letterSpacing = 1.sp,
                 color = InkWhite,
             )
-            Text(
-                text = unit.currentHubCode,
-                style = MonoMedium.copy(color = unit.mode.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp),
-                modifier = Modifier.padding(end = 12.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = unit.currentHubCode,
+                    style = MonoMedium.copy(color = unit.mode.accent, fontWeight = FontWeight.Bold, fontSize = 11.5.sp),
+                )
+                Box {
+                    IconButton(
+                        onClick = { actionsMenuOpen = true },
+                        modifier = Modifier.testTag("unit_detail_more_menu"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Vehicle actions",
+                            tint = InkWhite,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = actionsMenuOpen,
+                        onDismissRequest = { actionsMenuOpen = false },
+                        modifier = Modifier.background(Color(0xFF181D25)),
+                    ) {
+                        if (unit.status == UnitStatus.IDLE) {
+                            DropdownMenuItem(
+                                text = { Text("Rest Crew (${unit.driverName})", color = InkWhite, fontSize = 13.sp) },
+                                leadingIcon = { Icon(Icons.Rounded.Hotel, contentDescription = null, tint = MaritimeCyan) },
+                                onClick = {
+                                    actionsMenuOpen = false
+                                    onRestDriver()
+                                },
+                            )
+                        }
+                        if (unit.mode == TransportMode.ROAD) {
+                            DropdownMenuItem(
+                                text = { Text("Paint Studio", color = InkWhite, fontSize = 13.sp) },
+                                leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null, tint = liveryColor) },
+                                onClick = {
+                                    actionsMenuOpen = false
+                                    onOpenPaintStudio()
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Workshop & Upgrades", color = InkWhite, fontSize = 13.sp) },
+                            leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaritimeCyan) },
+                            onClick = {
+                                actionsMenuOpen = false
+                                onConfigure()
+                            },
+                        )
+                        val canSell = unit.status != UnitStatus.EN_ROUTE && unit.status != UnitStatus.DELAYED
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Sell ($${formatCompact(unit.resaleValue)})",
+                                    color = if (canSell) CriticalCoral else InkMuted,
+                                    fontSize = 13.sp,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.Sell,
+                                    contentDescription = null,
+                                    tint = if (canSell) CriticalCoral else InkMuted,
+                                )
+                            },
+                            enabled = canSell,
+                            onClick = {
+                                actionsMenuOpen = false
+                                onRequestSell()
+                            },
+                            modifier = Modifier.testTag("sell_unit_button"),
+                        )
+                    }
+                }
+            }
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(liveryColor))
 
         // Vehicle Showcase Stage (Photorealistic Modular Rig Bay <-> 3D Studio Render)
-        // Identity bar sits cleanly ABOVE the image so it never obstructs the vehicle
+        // Identity & View Switch bar sits cleanly ABOVE the image so it NEVER overlaps DETACH / CAD controls
+        val statusColor = when (unit.effectiveOperationalState) {
+            OperationalState.BREAKDOWN, OperationalState.OVERSPEEDING -> CriticalCoral
+            OperationalState.DELAYED, OperationalState.CRAWLING, OperationalState.LOADING, OperationalState.OFFLOADING -> HighwayAmber
+            else -> SignalEmerald
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF060B14))
+                .background(Color(0xFF141922))
                 .padding(horizontal = 12.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -1276,41 +1412,85 @@ private fun GarageUnitDetails(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
             ) {
                 ManufacturerLogoBadge(
                     manufacturerId = tpl?.manufacturerId,
-                    size = 24.dp,
+                    size = 26.dp,
                     ringColor = liveryColor,
                 )
-                Text(
-                    text = "${unit.modelName} / ${unit.callsign}",
-                    fontFamily = SpaceGroteskFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp,
-                    color = InkWhite,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = unit.modelName,
+                        fontFamily = SpaceGroteskFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = InkWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = unit.callsign,
+                            style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(statusColor),
+                        )
+                        Text(
+                            text = unit.effectiveOperationalState.label,
+                            style = MonoSmall.copy(color = statusColor, fontWeight = FontWeight.Bold, fontSize = 8.8.sp),
+                        )
+                    }
+                }
             }
-            Text(
-                text = unit.effectiveOperationalState.label,
-                style = MonoSmall.copy(
-                    color = when (unit.effectiveOperationalState) {
-                        OperationalState.BREAKDOWN, OperationalState.OVERSPEEDING -> CriticalCoral
-                        OperationalState.DELAYED, OperationalState.CRAWLING, OperationalState.LOADING, OperationalState.OFFLOADING -> HighwayAmber
-                        else -> SignalEmerald
-                    },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 9.5.sp,
-                ),
-            )
+
+            if (unit.mode == TransportMode.ROAD) {
+                // Clean 3D / BAY pill placed in the header bar so it NEVER overlays the bottom Detach bar
+                Surface(
+                    onClick = { showDetailXray = !showDetailXray },
+                    shape = RoundedCornerShape(7.dp),
+                    color = if (showDetailXray) MaritimeCyan.copy(alpha = 0.16f) else Color(0xFF1F2631),
+                    border = BorderStroke(1.dp, if (showDetailXray) MaritimeCyan.copy(alpha = 0.6f) else HairlineBorder),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("unit_detail_toggle_3d"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Visibility,
+                            contentDescription = "Toggle 3D Studio or Rig Bay",
+                            tint = if (showDetailXray) MaritimeCyan else InkSecondary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = if (showDetailXray) "3D STUDIO" else "RIG BAY",
+                            style = MonoSmall.copy(
+                                color = if (showDetailXray) MaritimeCyan else InkWhite,
+                                fontSize = 8.8.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            ),
+                        )
+                    }
+                }
+            }
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(250.dp)
-                .background(Color(0xFF040912)),
+                .background(Color(0xFF0F1319)),
         ) {
             if (unit.mode == TransportMode.ROAD && showDetailXray) {
                 TruckBlueprintStage(
@@ -1342,6 +1522,36 @@ private fun GarageUnitDetails(
                             ),
                         ),
                 )
+                if (unit.mode == TransportMode.ROAD) {
+                    Surface(
+                        shape = RoundedCornerShape(5.dp),
+                        color = Color(0xFFF3F6FA),
+                        border = BorderStroke(1.2.dp, Color(0xFF0F172A)),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .width(14.dp)
+                                    .height(20.dp)
+                                    .background(if (unit.isGovRegistered) Color(0xFF1D4ED8) else Color(0xFFD97706)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(if (unit.isGovRegistered) "EU" else "TR", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Text(
+                                text = unit.displayPlate,
+                                color = Color(0xFF0F172A),
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
             }
 
             if (canCycle) {
@@ -1349,101 +1559,50 @@ private fun GarageUnitDetails(
                     onClick = onPrevUnit,
                     modifier = Modifier.align(Alignment.CenterStart).testTag("detail_prev_unit"),
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous vehicle", tint = InkWhite, modifier = Modifier.size(32.dp))
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous vehicle", tint = InkWhite, modifier = Modifier.size(30.dp))
                 }
                 IconButton(
                     onClick = onNextUnit,
                     modifier = Modifier.align(Alignment.CenterEnd).testTag("detail_next_unit"),
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next vehicle", tint = InkWhite, modifier = Modifier.size(32.dp))
-                }
-            }
-
-            if (unit.mode == TransportMode.ROAD) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!showDetailXray) {
-                        Surface(
-                            shape = RoundedCornerShape(5.dp),
-                            color = Color(0xFFF3F6FA),
-                            border = BorderStroke(1.2.dp, Color(0xFF0F172A)),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(14.dp)
-                                        .height(20.dp)
-                                        .background(if (unit.isGovRegistered) Color(0xFF1D4ED8) else Color(0xFFD97706)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(if (unit.isGovRegistered) "EU" else "TR", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.ExtraBold)
-                                }
-                                Text(
-                                    text = unit.displayPlate,
-                                    color = Color(0xFF0F172A),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                    } else {
-                        Spacer(Modifier.width(1.dp))
-                    }
-
-                    Surface(
-                        onClick = { showDetailXray = !showDetailXray },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (showDetailXray) MaritimeCyan.copy(alpha = 0.25f) else Color(0xCC060C18),
-                        border = BorderStroke(1.dp, if (showDetailXray) MaritimeCyan else HairlineBorder),
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        ) {
-                            Icon(
-                                Icons.Rounded.Visibility,
-                                contentDescription = "Toggle X-Ray CAD",
-                                tint = if (showDetailXray) MaritimeCyan else InkWhite,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = if (showDetailXray) "3D STUDIO" else "RIG BAY",
-                                style = MonoSmall.copy(
-                                    color = if (showDetailXray) MaritimeCyan else InkWhite,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                            )
-                        }
-                    }
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next vehicle", tint = InkWhite, modifier = Modifier.size(30.dp))
                 }
             }
         }
 
-        // Financial Performance Ledger (mirrors Playrion middle-left blue ledger)
-        GameSectionStrip("Financial Ledger", accent = Color(0xFFFFDF7A), trailing = "${unit.deliveriesCompleted} RUNS")
-        Column(
+        // Compact 4-KPI Executive Telemetry Strip
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0C182D))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .background(Color(0xFF181D25))
+                .border(1.dp, HairlineBorder)
+                .padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            LedgerDetailRow("Purchase price", "$${formatCompact(unit.effectivePurchasePrice)}", Color(0xFFFFDF7A))
-            LedgerDetailRow("Cumulative profit", "$${formatCompact(unit.lifetimeProfit)}", if (unit.lifetimeProfit >= 0) SignalEmerald else CriticalCoral)
-            LedgerDetailRow("Cumulative maintenance", "$${formatCompact(unit.cumulativeMaintenanceCost)}", InkSecondary)
-            LedgerDetailRow("Profitability", "${unit.profitabilityPct}%", if (unit.profitabilityPct >= 10) SignalEmerald else CriticalCoral)
-            LedgerDetailRow("Odometer", "${String.format(Locale.US, "%,.0f", unit.odometerKm)} km", MaritimeCyan)
+            CompactUnitKpi(
+                label = "PROFIT",
+                value = "${if (unit.lifetimeProfit >= 0) "+" else "-"}$${formatCompact(kotlin.math.abs(unit.lifetimeProfit))}",
+                color = if (unit.lifetimeProfit >= 0) SignalEmerald else CriticalCoral,
+                modifier = Modifier.weight(1f),
+            )
+            CompactUnitKpi(
+                label = "ODOMETER",
+                value = "${formatCompact(unit.odometerKm)} km",
+                color = InkWhite,
+                modifier = Modifier.weight(1f),
+            )
+            CompactUnitKpi(
+                label = "MARGIN",
+                value = "${unit.profitabilityPct}%",
+                color = if (unit.profitabilityPct >= 10) SignalEmerald else HighwayAmber,
+                modifier = Modifier.weight(1f),
+            )
+            CompactUnitKpi(
+                label = "RUNS",
+                value = "${unit.deliveriesCompleted}",
+                color = MaritimeCyan,
+                modifier = Modifier.weight(1f),
+            )
         }
 
         // Schedule & Live Ops Row (mirrors Playrion top-right Schedule + Flights buttons)
@@ -1459,7 +1618,7 @@ private fun GarageUnitDetails(
                     .fillMaxWidth()
                     .height(14.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF060C18))
+                    .background(Color(0xFF11151C))
                     .border(1.dp, HairlineBorder, CircleShape),
             ) {
                 Box(
@@ -1470,11 +1629,38 @@ private fun GarageUnitDetails(
                         .background(if (unit.status == UnitStatus.BROKEN_DOWN) CriticalCoral else SignalEmerald),
                 )
             }
+            val activeTrip = unit.assignment
+            val hasActiveTrip = activeTrip != null ||
+                unit.status == UnitStatus.EN_ROUTE ||
+                unit.status == UnitStatus.DELAYED
+            val isInService = unit.status == UnitStatus.BROKEN_DOWN ||
+                unit.status == UnitStatus.MAINTENANCE
+            if (hasActiveTrip && activeTrip != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(unit.mode.accent.copy(alpha = 0.12f))
+                        .border(1.dp, unit.mode.accent.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "ON JOB: ${activeTrip.originCode} → ${activeTrip.destCode}",
+                        style = MonoSmall.copy(color = unit.mode.accent, fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
+                    )
+                    Text(
+                        text = "${(activeTrip.progress * 100).toInt()}% COMPLETE",
+                        style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (unit.mode != TransportMode.AIR) {
+                if (!hasActiveTrip && !isInService && unit.mode != TransportMode.AIR) {
                     GameSteelButton(
                         text = "Schedule",
                         icon = Icons.Rounded.CalendarMonth,
@@ -1483,9 +1669,6 @@ private fun GarageUnitDetails(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                val hasActiveTrip = unit.assignment != null ||
-                    unit.status == UnitStatus.EN_ROUTE ||
-                    unit.status == UnitStatus.DELAYED
                 GameSteelButton(
                     text = if (hasActiveTrip) "GPS Live" else "Depot GPS",
                     icon = if (hasActiveTrip) Icons.Rounded.GpsFixed else Icons.Rounded.LocationOn,
@@ -1494,7 +1677,12 @@ private fun GarageUnitDetails(
                     modifier = Modifier.weight(1f),
                 )
             }
-            if (unit.mode == TransportMode.AIR) {
+            if (isInService) {
+                Text(
+                    text = "Scheduling is locked while this unit is in maintenance.",
+                    style = MonoSmall.copy(color = HighwayAmber, fontSize = 9.sp),
+                )
+            } else if (unit.mode == TransportMode.AIR && !hasActiveTrip) {
                 Text(
                     text = "Aircraft slot scheduling will be unlocked in a future update.",
                     style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp),
@@ -1502,12 +1690,12 @@ private fun GarageUnitDetails(
             }
         }
 
-        // Wear, Age Rating, Incidents & Check A / Check D Bay
-        GameSectionStrip("Wear & Maintenance Bay", accent = wearColor, trailing = "INCIDENTS (${unit.incidentsCount})")
+        // Condition & Health Summary (service actions live in the Mechanic Workshop)
+        GameSectionStrip("Condition & Health", accent = wearColor, trailing = "INCIDENTS (${unit.incidentsCount})")
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0C182D))
+                .background(Color(0xFF181D25))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1515,34 +1703,54 @@ private fun GarageUnitDetails(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                MiniGarageStat("WEAR", "${String.format(Locale.US, "%.2f", unit.wearPct)}%", wearColor)
-                MiniGarageStat("AGE RATING", "${String.format(Locale.US, "%.2f", unit.ageRating)}/5", if (unit.ageRating > 3.2) HighwayAmber else SignalEmerald)
+                MiniGarageStat("WEAR", "${String.format(Locale.US, "%.1f", unit.wearPct)}%", wearColor)
+                MiniGarageStat("AGE RATING", "${String.format(Locale.US, "%.1f", unit.ageRating)}/5", if (unit.ageRating > 3.2) HighwayAmber else SignalEmerald)
                 MiniGarageStat("CREW FATIGUE", "${unit.driverFatiguePct.toInt()}%", if (unit.driverFatiguePct > 75) CriticalCoral else MaritimeCyan)
-                MiniGarageStat("INCIDENTS", "${unit.incidentsCount}", if (unit.incidentsCount > 0) CriticalCoral else SignalEmerald)
+                MiniGarageStat("MAINT SPENT", "$${formatCompact(unit.cumulativeMaintenanceCost)}", InkSecondary)
             }
+            // Quiet single-row link to the dedicated Mechanic Workshop
+            val needsService = unit.wearPct >= 30.0 || unit.incidentsCount > 0 || unit.status == UnitStatus.BROKEN_DOWN
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF141922))
+                    .border(
+                        1.dp,
+                        if (needsService) HighwayAmber.copy(alpha = 0.55f) else HairlineBorder,
+                        RoundedCornerShape(8.dp),
+                    )
+                    .clickable { onOpenMaintenance() }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("unit_detail_open_workshop"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                GameActionButton(
-                    text = "Check A",
-                    sublabel = "$${formatCompact(checkACost)}",
-                    icon = Icons.Rounded.Build,
-                    accent = SignalEmerald,
-                    enabled = cash >= checkACost && unit.wearPct >= 1.0,
-                    onClick = onCheckA,
-                    testTagName = "check_a_button",
-                    modifier = Modifier.weight(1f),
-                )
-                GameActionButton(
-                    text = "Check D",
-                    sublabel = "15 G or Cash",
-                    icon = Icons.Rounded.Tune,
-                    accent = Color(0xFFF5B82E),
-                    enabled = gold >= 15 || cash >= unit.effectivePurchasePrice * 0.095,
-                    onClick = onRequestCheckD,
-                    testTagName = "check_d_button",
-                    modifier = Modifier.weight(1f),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Build,
+                        contentDescription = "Mechanic workshop",
+                        tint = if (needsService) HighwayAmber else InkSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = if (needsService) "Service recommended in Mechanic Workshop" else "Manage servicing in Mechanic Workshop",
+                        style = MonoSmall.copy(
+                            color = if (needsService) HighwayAmber else InkSecondary,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Open Mechanic Workshop",
+                    tint = if (needsService) HighwayAmber else InkMuted,
+                    modifier = Modifier.size(18.dp),
                 )
             }
             val driverName = driverProfile?.name ?: unit.driverName
@@ -1555,7 +1763,7 @@ private fun GarageUnitDetails(
                     .fillMaxWidth()
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF091222))
+                    .background(Color(0xFF141922))
                     .border(
                         width = 1.dp,
                         color = if (driverProfile != null) (primaryTrait?.accent ?: driverMedia.uniformAccent).copy(alpha = 0.55f) else HairlineBorder,
@@ -1643,15 +1851,6 @@ private fun GarageUnitDetails(
                     }
                 }
             }
-            if (unit.status == UnitStatus.IDLE) {
-                GameSteelButton(
-                    text = "Rest Crew (${unit.driverName})",
-                    icon = Icons.Rounded.Hotel,
-                    accent = MaritimeCyan,
-                    onClick = onRestDriver,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
         }
 
         // Payload Configuration, Mechanical Spec & Sell Footer
@@ -1688,7 +1887,7 @@ private fun GarageUnitDetails(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF091222))
+                        .background(Color(0xFF141922))
                         .border(1.dp, HairlineBorder, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1707,23 +1906,6 @@ private fun GarageUnitDetails(
                                 letterSpacing = 0.8.sp,
                             ),
                         )
-                        Surface(
-                            onClick = onOpenPaintStudio,
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF13223A),
-                            border = BorderStroke(1.dp, Color(0xFFB388FF).copy(alpha = 0.55f)),
-                            modifier = Modifier.minimumInteractiveComponentSize(),
-                        ) {
-                            Text(
-                                text = "PAINT STUDIO",
-                                style = MonoSmall.copy(
-                                    color = Color(0xFFB388FF),
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                ),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
                     }
                     Row(
                         modifier = Modifier
@@ -1772,30 +1954,6 @@ private fun GarageUnitDetails(
                 }
             }
 
-            Spacer(Modifier.height(2.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GameSteelButton(
-                    text = "Workshop",
-                    icon = Icons.Rounded.Palette,
-                    accent = Color(0xFFB388FF),
-                    onClick = onConfigure,
-                    modifier = Modifier.weight(1f),
-                )
-                GameActionButton(
-                    text = "Sell",
-                    sublabel = "$${formatCompact(unit.resaleValue)}",
-                    icon = Icons.Rounded.Sell,
-                    accent = CriticalCoral,
-                    contentColor = InkWhite,
-                    enabled = unit.status != UnitStatus.EN_ROUTE && unit.status != UnitStatus.DELAYED,
-                    onClick = onRequestSell,
-                    testTagName = "sell_unit_button",
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -1867,7 +2025,7 @@ private fun GarageMaintenanceBook(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF060B14))
+                .background(Color(0xFF11151C))
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1886,9 +2044,9 @@ private fun GarageMaintenanceBook(
                         .clip(RoundedCornerShape(8.dp))
                         .background(
                             if (active) {
-                                Brush.verticalGradient(listOf(uColor.copy(alpha = 0.28f), Color(0xFF101D33)))
+                                Brush.verticalGradient(listOf(uColor.copy(alpha = 0.28f), Color(0xFF1F2631)))
                             } else {
-                                Brush.verticalGradient(listOf(Color(0xFF132036), Color(0xFF0B1322)))
+                                Brush.verticalGradient(listOf(Color(0xFF1F2631), Color(0xFF141922)))
                             },
                         )
                         .border(
@@ -2066,7 +2224,7 @@ private fun GarageMaintenanceBook(
                     accent = wearColor,
                     trailing = if (isEv) "EV POWERTRAIN" else "DIESEL POWERTRAIN",
                 )
-                GameTelemetryBand(background = Color(0xFF081120)) {
+                GameTelemetryBand(background = Color(0xFF141922)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2173,8 +2331,8 @@ private fun GarageMaintenanceBook(
                         .background(
                             when {
                                 isSelected -> uColor.copy(alpha = 0.14f)
-                                idx % 2 == 1 -> Color(0xFF081120)
-                                else -> Color(0xFF0B1528)
+                                idx % 2 == 1 -> Color(0xFF141922)
+                                else -> Color(0xFF181D25)
                             },
                         )
                         .clickable { selectedUnitId = unit.id }
@@ -2282,14 +2440,14 @@ private fun GarageLiveryStudio(
 ) {
     var activeUnitId by remember { mutableStateOf(initialUnitId ?: divisionFleet.firstOrNull()?.id) }
     val unit = divisionFleet.firstOrNull { it.id == activeUnitId } ?: divisionFleet.firstOrNull()
-    val workshopAccent = Color(0xFFB388FF)
+    val workshopAccent = MaritimeCyan
 
     if (unit == null) {
         Column(modifier = Modifier.fillMaxSize().background(ShowroomAbyss)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF0A1629))
+                    .background(Color(0xFF141922))
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2442,7 +2600,7 @@ private fun GarageLiveryStudio(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0A1424))
+                .background(Color(0xFF141922))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2463,7 +2621,7 @@ private fun GarageLiveryStudio(
                     Surface(
                         onClick = { if (divisionFleet.size > 1) unitMenuOpen = true },
                         shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF101C30),
+                        color = Color(0xFF1F2631),
                         border = BorderStroke(1.dp, ShowroomHairlineStrong),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -2511,7 +2669,7 @@ private fun GarageLiveryStudio(
                         expanded = unitMenuOpen,
                         onDismissRequest = { unitMenuOpen = false },
                         modifier = Modifier
-                            .background(Color(0xFF0E1624))
+                            .background(Color(0xFF181D25))
                             .border(1.dp, ShowroomHairlineStrong, RoundedCornerShape(8.dp)),
                     ) {
                         divisionFleet.forEach { fleetUnit ->
@@ -2572,7 +2730,7 @@ private fun GarageLiveryStudio(
                     Surface(
                         onClick = { showXrayStage = !showXrayStage },
                         shape = RoundedCornerShape(8.dp),
-                        color = if (showXrayStage) MaritimeCyan.copy(alpha = 0.22f) else Color(0xFF101C30),
+                        color = if (showXrayStage) MaritimeCyan.copy(alpha = 0.22f) else Color(0xFF1F2631),
                         border = BorderStroke(1.dp, if (showXrayStage) MaritimeCyan else ShowroomHairlineStrong),
                         modifier = Modifier.minimumInteractiveComponentSize(),
                     ) {
@@ -2634,7 +2792,7 @@ private fun GarageLiveryStudio(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF060B14))
+                .background(Color(0xFF11151C))
                 .padding(horizontal = 12.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -3150,7 +3308,7 @@ private fun GarageLiveryStudio(
                         }
                         AlertDialog(
                             onDismissRequest = { selectedYardTrailer = null },
-                            containerColor = Color(0xFF0E182A),
+                            containerColor = Color(0xFF181D25),
                             title = {
                                 Text(
                                     text = "${yardTr.code} • ${yardTr.equipmentType.shortLabel}",
@@ -3228,7 +3386,7 @@ private fun GarageLiveryStudio(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF060C18))
+                .background(Color(0xFF11151C))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -3334,5 +3492,30 @@ private fun MiniGarageStat(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(label, style = MonoSmall.copy(color = InkMuted, fontSize = 8.5.sp))
         Text(value, style = MonoLarge.copy(color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold))
+    }
+}
+
+@Composable
+private fun CompactUnitKpi(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = value,
+            style = MonoSmall.copy(color = color, fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp),
+            maxLines = 1,
+        )
+        Text(
+            text = label,
+            style = MonoSmall.copy(color = InkMuted, fontSize = 7.5.sp, letterSpacing = 0.6.sp),
+            maxLines = 1,
+        )
     }
 }

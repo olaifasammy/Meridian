@@ -77,12 +77,8 @@ internal fun HqSubHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF0E1A2E), Color(0xFF070D19)),
-                    ),
-                )
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .background(Color(0xFF141922))
+                .padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
@@ -92,11 +88,9 @@ internal fun HqSubHeader(
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            Brush.verticalGradient(listOf(Color(0xFF223450), Color(0xFF121D30))),
-                        )
-                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1F2632))
+                        .border(1.dp, Color(0xFF2D3646), RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -140,14 +134,8 @@ internal fun HqSubHeader(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        0.0f to accent.copy(alpha = 0.2f),
-                        0.5f to accent,
-                        1.0f to accent.copy(alpha = 0.2f),
-                    ),
-                ),
+                .height(1.dp)
+                .background(Color(0xFF2A3240)),
         )
     }
 }
@@ -166,9 +154,9 @@ internal fun GameSegmentBar(
 ) {
     val rowModifier = modifier
         .fillMaxWidth()
-        .background(Color(0xFF060B14))
+        .background(Color(0xFF12161D))
         .let { if (scrollable) it.horizontalScroll(rememberScrollState()) else it }
-        .padding(horizontal = 10.dp, vertical = 7.dp)
+        .padding(horizontal = 10.dp, vertical = 6.dp)
 
     Row(
         modifier = rowModifier,
@@ -180,18 +168,12 @@ internal fun GameSegmentBar(
             Box(
                 modifier = (if (scrollable) Modifier else Modifier.weight(1f))
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (selected) {
-                            Brush.verticalGradient(listOf(accent.copy(alpha = 0.95f), accent.copy(alpha = 0.72f)))
-                        } else {
-                            Brush.verticalGradient(listOf(Color(0xFF162238), Color(0xFF0D1524)))
-                        },
-                    )
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (selected) accent else Color(0xFF1B212C))
                     .border(
                         width = 1.dp,
-                        color = if (selected) Color.White.copy(alpha = 0.5f) else Color(0xFF22334D),
-                        shape = RoundedCornerShape(8.dp),
+                        color = if (selected) accent else Color(0xFF2A3240),
+                        shape = RoundedCornerShape(7.dp),
                     )
                     .clickable { onSelect(idx) }
                     .padding(horizontal = 10.dp, vertical = 9.dp)
@@ -203,8 +185,8 @@ internal fun GameSegmentBar(
                     style = MonoSmall.copy(
                         color = if (selected) InkDark else InkSecondary,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 9.8.sp,
-                        letterSpacing = 0.7.sp,
+                        fontSize = 9.5.sp,
+                        letterSpacing = 0.6.sp,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -230,7 +212,7 @@ internal fun GameHeroSceneBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(height),
+            .height(height.coerceAtMost(108.dp)),
     ) {
         MeridianAsyncImage(
             modelRes = imageRes,
@@ -243,18 +225,18 @@ internal fun GameHeroSceneBanner(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0x55050B16),
-                        0.45f to Color(0xAA07101F),
+                        0.0f to Color(0x8A0E1218),
+                        0.5f to Color(0xC211151C),
                         1.0f to ObsidianCanvas,
                     ),
                 ),
         )
         Box(
             modifier = Modifier
-                .align(Alignment.TopCenter)
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(2.dp)
-                .background(accent),
+                .height(1.dp)
+                .background(Color(0xFF2A3240)),
         )
         Row(
             modifier = Modifier
@@ -300,7 +282,7 @@ internal fun GameHeroSceneBanner(
  */
 @Composable
 internal fun GameTelemetryBand(
-    background: Color = Color(0xFF0A1426),
+    background: Color = Color(0xFF151A22),
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -308,7 +290,7 @@ internal fun GameTelemetryBand(
         modifier = modifier
             .fillMaxWidth()
             .background(background)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
     )
@@ -403,12 +385,12 @@ internal fun HqLedgerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (highlighted) Color(0xFF13243C) else Color(0xFF08101E))
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (highlighted) Color(0xFF1D2430) else Color(0xFF151A22))
             .border(
-                width = if (highlighted) 1.dp else 0.5.dp,
+                width = if (highlighted) 1.dp else 0.75.dp,
                 color = if (highlighted) valueColor.copy(alpha = 0.45f) else ShowroomHairline,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(7.dp),
             )
             .padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

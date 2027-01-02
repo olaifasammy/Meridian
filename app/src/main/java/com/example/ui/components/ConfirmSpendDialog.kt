@@ -101,7 +101,7 @@ fun ConfirmSpendDialog(
                     .clip(RoundedCornerShape(18.dp))
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color(0xFF122038), Color(0xFF070D19)),
+                            listOf(Color(0xFF122038), Color(0xFF12161D)),
                         ),
                     )
                     .border(1.5.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(18.dp))

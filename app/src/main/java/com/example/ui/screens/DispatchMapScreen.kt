@@ -84,7 +84,7 @@ fun DispatchMapScreen(
     var jobsDrawerOpen by remember { mutableStateOf(false) }
 
     val activeDiv = uiState.activeDivision
-    val activeJobs = uiState.fleet.filter { it.assignment != null }
+    val activeJobs = uiState.fleet.filter { it.assignment != null && it.mode == activeDiv }
     val isGlobe = controller.projection == MapProjection.GLOBE_3D
 
     val flyToUnit: (FleetUnit) -> Unit = { unit ->

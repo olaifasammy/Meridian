@@ -126,9 +126,9 @@ fun DriverProfileCardDialog(
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0xFF13223A),
-                        0.32f to Color(0xFF0A1424),
-                        1.0f to Color(0xFF060B15),
+                        0.0f to Color(0xFF1B212C),
+                        0.32f to Color(0xFF161B23),
+                        1.0f to Color(0xFF11151C),
                     ),
                 )
                 .border(
@@ -181,7 +181,7 @@ fun DriverProfileCardDialog(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF060D1A))
+                            .background(Color(0xFF11151C))
                             .border(1.dp, primaryAccent, RoundedCornerShape(6.dp))
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                     ) {
@@ -232,7 +232,7 @@ fun DriverProfileCardDialog(
                                 .weight(1f)
                                 .height(5.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF070D19)),
+                                .background(Color(0xFF12161D)),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -257,7 +257,7 @@ fun DriverProfileCardDialog(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF141E30))
+                            .background(Color(0xFF1F2631))
                             .border(1.dp, HairlineBorder, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -280,7 +280,7 @@ fun DriverProfileCardDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF0B1629))
+                        .background(Color(0xFF151A22))
                         .border(1.dp, HairlineBorder, RoundedCornerShape(12.dp))
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -342,7 +342,7 @@ fun DriverProfileCardDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF08101E))
+                            .background(Color(0xFF141922))
                             .border(1.dp, MaritimeCyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -457,7 +457,7 @@ fun DriverProfileCardDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF0B1528))
+                                .background(Color(0xFF181D25))
                                 .border(1.dp, skill.accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -488,7 +488,7 @@ fun DriverProfileCardDialog(
                                                 .height(5.dp)
                                                 .clip(CircleShape)
                                                 .background(
-                                                    if (step <= lv) skill.accent else Color(0xFF1A2942),
+                                                    if (step <= lv) skill.accent else Color(0xFF252D3A),
                                                 ),
                                         )
                                     }
@@ -514,7 +514,7 @@ fun DriverProfileCardDialog(
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(
-                                            if (canAfford) skill.accent else Color(0xFF1D293B),
+                                            if (canAfford) skill.accent else Color(0xFF252D3A),
                                         )
                                         .clickable(enabled = canAfford) {
                                             onTrainSkill(driver.id, skill)
@@ -561,7 +561,7 @@ fun DriverProfileCardDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (held) permit.accent.copy(alpha = 0.14f) else Color(0xFF0C1628),
+                                    if (held) permit.accent.copy(alpha = 0.14f) else Color(0xFF181D25),
                                 )
                                 .border(
                                     width = 1.dp,
@@ -616,7 +616,7 @@ fun DriverProfileCardDialog(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (canBuy) permit.accent else Color(0xFF1D293B))
+                                        .background(if (canBuy) permit.accent else Color(0xFF252D3A))
                                         .clickable(enabled = canBuy) {
                                             onObtainPermit(driver.id, permit)
                                         }

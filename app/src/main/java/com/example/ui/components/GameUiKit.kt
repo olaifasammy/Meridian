@@ -1,12 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -83,120 +78,85 @@ fun GameActionButton(
     icon: ImageVector? = null,
     contentColor: Color = InkDark,
     sublabel: String? = null,
-    bevelDepth: Dp = 4.dp,
-    cornerRadius: Dp = 12.dp,
+    bevelDepth: Dp = 0.dp,
+    cornerRadius: Dp = 10.dp,
     compact: Boolean = false,
     testTagName: String? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressOffset by animateDpAsState(
-        targetValue = if (pressed && enabled) bevelDepth - 1.dp else 0.dp,
-        animationSpec = spring(stiffness = 650f, dampingRatio = 0.7f),
-        label = "game_btn_press",
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.985f else 1f,
+        animationSpec = spring(stiffness = 700f, dampingRatio = 0.8f),
+        label = "flat_btn_press",
     )
 
-    val faceTop = if (enabled) lerp(accent, Color.White, 0.28f) else Color(0xFF283448)
-    val faceBottom = if (enabled) lerp(accent, Color.Black, 0.14f) else Color(0xFF192231)
-    val lipColor = if (enabled) lerp(accent, Color.Black, 0.48f) else Color(0xFF0E1522)
-    val rimColor = if (enabled) Color.White.copy(alpha = 0.42f) else HairlineBorder
+    val fillColor = when {
+        !enabled -> Color(0xFF1E242E)
+        pressed -> lerp(accent, Color.Black, 0.14f)
+        else -> accent
+    }
+    val borderColor = if (enabled) accent.copy(alpha = 0.85f) else HairlineBorder
     val effectiveTextColor = if (enabled) contentColor else InkMuted
     val shape = RoundedCornerShape(cornerRadius)
-    val pad = if (compact) PaddingValues(horizontal = 13.dp, vertical = 7.dp) else PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+    val pad = if (compact) PaddingValues(horizontal = 12.dp, vertical = 8.dp) else PaddingValues(horizontal = 14.dp, vertical = 10.dp)
 
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .defaultMinSize(minHeight = 48.dp)
             .let { if (testTagName != null) it.testTag(testTagName) else it }
+            .clip(shape)
+            .background(fillColor)
+            .border(1.dp, borderColor, shape)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
-                indication = null,
+                indication = ripple(color = Color.White),
                 onClick = onClick,
-            ),
+            )
+            .padding(pad),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = if (compact) {
-                Modifier.width(IntrinsicSize.Max).height(IntrinsicSize.Max)
-            } else {
-                Modifier.fillMaxWidth().height(IntrinsicSize.Max)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.drawBehind {
+                if (scale < 1f) {
+                    drawRect(color = Color.Black.copy(alpha = 0.08f))
+                }
             },
         ) {
-            // 3D recessed base lip matching exact cap bounds
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(top = bevelDepth)
-                    .clip(shape)
-                    .background(lipColor),
-            )
-
-            // Raised glossy button cap that physically depresses on tap
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = bevelDepth)
-                    .offset(y = pressOffset)
-                    .clip(shape)
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to faceTop,
-                            0.48f to if (enabled) accent else Color(0xFF202B3D),
-                            1.0f to faceBottom,
-                        ),
-                    )
-                    .border(1.dp, rimColor, shape)
-                    .drawBehind {
-                        if (enabled) {
-                            drawRoundRect(
-                                color = Color.White.copy(alpha = 0.22f),
-                                topLeft = Offset(size.width * 0.04f, 2f),
-                                size = Size(size.width * 0.92f, size.height * 0.34f),
-                                cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
-                            )
-                        }
-                    }
-                    .padding(pad),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    if (icon != null) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = effectiveTextColor,
-                            modifier = Modifier.size(if (compact) 15.dp else 17.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = text.uppercase(),
-                            fontFamily = SpaceGroteskFont,
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = effectiveTextColor,
+                    modifier = Modifier.size(if (compact) 15.dp else 17.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = text.uppercase(),
+                    fontFamily = SpaceGroteskFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (compact) 11.sp else 12.sp,
+                    letterSpacing = 0.6.sp,
+                    color = effectiveTextColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (sublabel != null) {
+                    Text(
+                        text = sublabel,
+                        style = MonoSmall.copy(
+                            color = effectiveTextColor.copy(alpha = 0.85f),
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
-                            fontSize = if (compact) 11.sp else 12.5.sp,
-                            letterSpacing = 0.8.sp,
-                            color = effectiveTextColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (sublabel != null) {
-                            Text(
-                                text = sublabel,
-                                style = MonoSmall.copy(
-                                    color = effectiveTextColor.copy(alpha = 0.85f),
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                        ),
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -215,17 +175,18 @@ fun GameSteelButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     sublabel: String? = null,
-    bevelDepth: Dp = 3.dp,
+    bevelDepth: Dp = 0.dp,
     testTagName: String? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressOffset by animateDpAsState(
-        targetValue = if (pressed && enabled) bevelDepth - 1.dp else 0.dp,
-        animationSpec = spring(stiffness = 650f, dampingRatio = 0.7f),
-        label = "steel_btn_press",
-    )
-    val shape = RoundedCornerShape(11.dp)
+    val shape = RoundedCornerShape(9.dp)
+    val bgColor = when {
+        !enabled -> Color(0xFF161B23)
+        pressed -> Color(0xFF283140)
+        else -> Color(0xFF1F2632)
+    }
+    val borderColor = if (enabled) accent.copy(alpha = 0.55f) else HairlineBorder
     val labelColor = if (enabled) InkWhite else InkMuted
     val iconColor = if (enabled) accent else InkMuted
 
@@ -234,67 +195,43 @@ fun GameSteelButton(
             .minimumInteractiveComponentSize()
             .defaultMinSize(minHeight = 48.dp)
             .let { if (testTagName != null) it.testTag(testTagName) else it }
+            .clip(shape)
+            .background(bgColor)
+            .border(1.dp, borderColor, shape)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = ripple(color = accent),
                 onClick = onClick,
-            ),
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = bevelDepth)
-                .height(40.dp)
-                .clip(shape)
-                .background(Color(0xFF060B14)),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = bevelDepth)
-                .offset(y = pressOffset)
-                .clip(shape)
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to if (enabled) Color(0xFF273957) else Color(0xFF141D2D),
-                        1.0f to if (enabled) Color(0xFF131E31) else Color(0xFF0D1420),
-                    ),
-                )
-                .border(
-                    1.dp,
-                    if (enabled) accent.copy(alpha = 0.65f) else HairlineBorder,
-                    shape,
-                )
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                if (icon != null) {
-                    Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = text.uppercase(),
+                    fontFamily = SpaceGroteskFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 0.6.sp,
+                    color = labelColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (sublabel != null) {
                     Text(
-                        text = text.uppercase(),
-                        fontFamily = SpaceGroteskFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        letterSpacing = 0.7.sp,
-                        color = labelColor,
+                        text = sublabel,
+                        style = MonoSmall.copy(color = if (enabled) accent else InkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold),
                         maxLines = 1,
                     )
-                    if (sublabel != null) {
-                        Text(
-                            text = sublabel,
-                            style = MonoSmall.copy(color = if (enabled) accent else InkMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                        )
-                    }
                 }
             }
         }
@@ -332,7 +269,7 @@ fun RadialArcGauge(
                 val inset = strokeW / 2f + 1.dp.toPx()
                 val arcSize = Size(this.size.width - inset * 2, this.size.height - inset * 2)
                 drawArc(
-                    color = Color(0xFF1A263B),
+                    color = Color(0xFF252D3A),
                     startAngle = 135f,
                     sweepAngle = 270f,
                     useCenter = false,
@@ -378,14 +315,16 @@ fun GameSectionStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.horizontalGradient(
-                    0.0f to accent.copy(alpha = 0.16f),
-                    0.55f to DeepOcean.copy(alpha = 0.65f),
-                    1.0f to Color.Transparent,
-                ),
-            )
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .background(Color(0xFF141922))
+            .drawBehind {
+                drawLine(
+                    color = Color(0xFF252D3A),
+                    start = Offset(0f, size.height),
+                    end = Offset(size.width, size.height),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -395,8 +334,8 @@ fun GameSectionStrip(
         ) {
             Box(
                 modifier = Modifier
-                    .width(3.dp)
-                    .height(14.dp)
+                    .width(2.5.dp)
+                    .height(12.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(accent),
             )
@@ -404,15 +343,15 @@ fun GameSectionStrip(
                 text = title.uppercase(),
                 fontFamily = SpaceGroteskFont,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 1.2.sp,
+                fontSize = 10.5.sp,
+                letterSpacing = 1.sp,
                 color = InkWhite,
             )
         }
         if (trailing != null) {
             Text(
                 text = trailing,
-                style = MonoSmall.copy(color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                style = MonoSmall.copy(color = accent, fontSize = 9.2.sp, fontWeight = FontWeight.Bold),
             )
         }
     }
@@ -426,34 +365,21 @@ fun RouteTrackGraphic(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    val infinite = rememberInfiniteTransition(label = "route_track_flow")
-    val flowPhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "route_signal_pos",
-    )
     Canvas(modifier = modifier.height(14.dp)) {
         val cy = size.height / 2f
         val startX = 4.dp.toPx()
         val endX = size.width - 6.dp.toPx()
         val spanStart = startX + 4.dp.toPx()
         val spanEnd = (endX - 4.dp.toPx()).coerceAtLeast(spanStart + 4f)
-        drawCircle(color = accent, radius = 3.dp.toPx(), center = Offset(startX, cy))
+        drawCircle(color = accent, radius = 2.8.dp.toPx(), center = Offset(startX, cy))
         drawLine(
-            color = accent.copy(alpha = 0.42f),
+            color = accent.copy(alpha = 0.45f),
             start = Offset(spanStart, cy),
             end = Offset(spanEnd, cy),
-            strokeWidth = 2.dp.toPx(),
+            strokeWidth = 1.5.dp.toPx(),
             cap = StrokeCap.Round,
         )
-        val dotX = spanStart + (spanEnd - spanStart) * flowPhase
-        drawCircle(color = accent.copy(alpha = 0.32f), radius = 4.2.dp.toPx(), center = Offset(dotX, cy))
-        drawCircle(color = Color.White.copy(alpha = 0.9f), radius = 1.8.dp.toPx(), center = Offset(dotX, cy))
-        drawCircle(color = accent, radius = 3.dp.toPx(), center = Offset(endX, cy))
+        drawCircle(color = accent, radius = 2.8.dp.toPx(), center = Offset(endX, cy))
     }
 }
 
@@ -500,7 +426,7 @@ fun HardwareToggleIcon(
                         )
                     } else {
                         Brush.verticalGradient(
-                            listOf(Color(0xFF1A2840), Color(0xFF0E1726)),
+                            listOf(Color(0xFF1F2631), Color(0xFF161B23)),
                         )
                     },
                 )
@@ -532,12 +458,12 @@ fun HardwareToggleIcon(
 }
 
 /**
- * Rich subtle cockpit background gradient so screens never look like flat web pages.
+ * Calm neutral charcoal-graphite surface background inspired by mature fleet simulators.
  */
 fun Modifier.gameCockpitBackground(accent: Color): Modifier = this.background(
     Brush.verticalGradient(
-        0.0f to lerp(ObsidianCanvas, accent, 0.08f),
-        0.32f to ObsidianCanvas,
-        1.0f to Color(0xFF04070D),
+        0.0f to lerp(ObsidianCanvas, accent, 0.025f),
+        0.28f to ObsidianCanvas,
+        1.0f to Color(0xFF0E1218),
     ),
 )

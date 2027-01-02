@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
@@ -78,7 +79,6 @@ import com.example.ui.components.GameActionButton
 import com.example.ui.components.GameSectionStrip
 import com.example.ui.components.GameSteelButton
 import com.example.ui.components.JobTypeIconBadge
-import com.example.ui.components.RouteTrackGraphic
 import com.example.ui.components.SpendDetailLine
 import com.example.ui.components.equipmentTypeIcon
 import com.example.ui.components.gameCockpitBackground
@@ -232,7 +232,11 @@ fun ContractsScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (activeDiv == TransportMode.ROAD) "JOBS BOARD" else "MARITIME JOBS",
+                    text = when (activeDiv) {
+                        TransportMode.ROAD -> "JOBS BOARD"
+                        TransportMode.SEA -> "MARITIME JOBS"
+                        TransportMode.AIR -> "AIR FREIGHT"
+                    },
                     fontFamily = SpaceGroteskFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 21.sp,
@@ -240,10 +244,10 @@ fun ContractsScreen(
                     color = InkWhite,
                 )
                 Text(
-                    text = if (activeDiv == TransportMode.ROAD) {
-                        "Standard loads & live reverse-auction freight bids"
-                    } else {
-                        "ISO Containers, Reefer Slots & Heavy Ro-Ro port charters"
+                    text = when (activeDiv) {
+                        TransportMode.ROAD -> "Standard loads & live reverse-auction freight bids"
+                        TransportMode.SEA -> "ISO Containers, Reefer Slots & Heavy Ro-Ro port charters"
+                        TransportMode.AIR -> "Priority air cargo corridors & express charters"
                     },
                     style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary, fontSize = 11.sp),
                 )
@@ -256,7 +260,7 @@ fun ContractsScreen(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF13223A))
+                    .background(Color(0xFF1F2631))
                     .border(1.dp, activeDiv.accent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                     .clickable { showRefreshConfirm = true }
                     .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -274,7 +278,7 @@ fun ContractsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0A1426))
+                .background(Color(0xFF141922))
                 .border(width = 1.dp, color = HairlineBorder.copy(alpha = 0.5f))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -290,7 +294,7 @@ fun ContractsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF070D19))
+                    .background(Color(0xFF12161D))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -300,7 +304,7 @@ fun ContractsScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) (if (isBids) HighwayAmber.copy(alpha = 0.22f) else activeDiv.accent.copy(alpha = 0.22f)) else Color(0xFF0F1B30))
+                            .background(if (selected) (if (isBids) HighwayAmber.copy(alpha = 0.22f) else activeDiv.accent.copy(alpha = 0.22f)) else Color(0xFF1F2631))
                             .border(1.dp, if (selected) (if (isBids) HighwayAmber else activeDiv.accent) else HairlineBorder, RoundedCornerShape(8.dp))
                             .clickable { showBidBoard = isBids }
                             .padding(vertical = 8.dp),
@@ -337,7 +341,7 @@ fun ContractsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF070D19))
+                .background(Color(0xFF12161D))
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -359,7 +363,7 @@ fun ContractsScreen(
                     DropdownMenu(
                         expanded = filterMenuOpen,
                         onDismissRequest = { filterMenuOpen = false },
-                        containerColor = Color(0xFF0E192D),
+                        containerColor = Color(0xFF181D25),
                     ) {
                         DispatchFilter.entries.forEach { f ->
                             val selected = f == activeFilter
@@ -409,7 +413,7 @@ fun ContractsScreen(
                     DropdownMenu(
                         expanded = rigMenuOpen,
                         onDismissRequest = { rigMenuOpen = false },
-                        containerColor = Color(0xFF0E192D),
+                        containerColor = Color(0xFF181D25),
                     ) {
                         DropdownMenuItem(
                             text = {
@@ -519,7 +523,7 @@ fun ContractsScreen(
                     DropdownMenu(
                         expanded = hubMenuOpen,
                         onDismissRequest = { hubMenuOpen = false },
-                        containerColor = Color(0xFF0E192D),
+                        containerColor = Color(0xFF181D25),
                     ) {
                         allHubCodes.forEach { code ->
                             val selected = hubFilter == code
@@ -573,7 +577,7 @@ fun ContractsScreen(
                     DropdownMenu(
                         expanded = sortMenuOpen,
                         onDismissRequest = { sortMenuOpen = false },
-                        containerColor = Color(0xFF0E192D),
+                        containerColor = Color(0xFF181D25),
                     ) {
                         DispatchSort.entries.forEach { s ->
                             val selected = s == sortBy
@@ -744,7 +748,7 @@ private fun LiveBidBoardSection(
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = if (isWinning) Color(0xFF0C221A) else Color(0xFF0C1526),
+                color = if (isWinning) Color(0xFF0C221A) else Color(0xFF181D25),
                 border = BorderStroke(1.dp, if (isWinning) SignalEmerald.copy(alpha = 0.7f) else if (remSec < 20) CriticalCoral.copy(alpha = 0.7f) else HighwayAmber.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -783,7 +787,7 @@ private fun LiveBidBoardSection(
                         }
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = if (remSec < 20) CriticalCoral.copy(alpha = 0.22f) else Color(0xFF14243D),
+                            color = if (remSec < 20) CriticalCoral.copy(alpha = 0.22f) else Color(0xFF1F2631),
                             border = BorderStroke(1.dp, if (remSec < 20) CriticalCoral else StrongBorder),
                         ) {
                             Text(
@@ -907,17 +911,17 @@ private fun ManifestRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (zebra) Color(0xFF0A1220) else Color(0xFF070C17))
+            .background(if (zebra) Color(0xFF141922) else Color(0xFF181D25))
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp)
+            .padding(vertical = 11.dp)
             .padding(start = 0.dp, end = 12.dp)
             .testTag("contract_card_${contract.id}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .width(4.dp)
-                .height(86.dp)
+                .width(3.dp)
+                .height(80.dp)
                 .background(beaconColor),
         )
         Spacer(Modifier.width(10.dp))
@@ -926,11 +930,11 @@ private fun ManifestRow(
             equipmentType = contract.equipmentType,
             cargoType = contract.cargo,
             productName = contract.productName,
-            iconSize = 30.dp,
+            iconSize = 26.dp,
             showLabel = true,
             modifier = Modifier
-                .width(64.dp)
-                .height(74.dp),
+                .width(56.dp)
+                .height(66.dp),
         )
         Spacer(Modifier.width(10.dp))
 
@@ -938,63 +942,62 @@ private fun ManifestRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // Line 1: Equipment Rig Badge + Handling Tag + Corridor + Expiry
+            // Line 1: Clean Origin → Destination pill pair + distance (no horizontal connector line)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Icon(
-                    imageVector = cargoIcon(contract.cargo),
-                    contentDescription = contract.cargo.label,
-                    tint = eqAccent,
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    text = contract.equipmentType.shortLabel,
-                    style = MonoSmall.copy(color = InkDark, fontWeight = FontWeight.Bold, fontSize = 8.sp),
+                Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .background(eqAccent)
-                        .padding(horizontal = 5.dp, vertical = 1.5.dp),
-                )
-                if (contract.handlingTag.isNotBlank()) {
+                        .background(Color(0xFF1F2631))
+                        .border(1.dp, HairlineBorder, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
                     Text(
-                        text = contract.handlingTag,
-                        style = MonoSmall.copy(color = eqAccent, fontWeight = FontWeight.Bold, fontSize = 8.sp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(eqAccent.copy(alpha = 0.14f))
-                            .border(0.6.dp, eqAccent.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                        text = contract.originCode,
+                        style = MonoMedium.copy(
+                            color = InkWhite,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
                     )
                 }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "to",
+                    tint = accent,
+                    modifier = Modifier.size(13.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFF1F2631))
+                        .border(1.dp, HairlineBorder, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = contract.destCode,
+                        style = MonoMedium.copy(
+                            color = InkWhite,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                }
+                Text(
+                    text = "${formatCompact(contract.distanceKm)} km",
+                    style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                )
                 if (isCorridor) {
                     Text(
                         text = "ROUTE",
-                        style = MonoSmall.copy(color = InkDark, fontWeight = FontWeight.Bold, fontSize = 8.sp),
+                        style = MonoSmall.copy(color = InkDark, fontWeight = FontWeight.Bold, fontSize = 7.5.sp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
                             .background(SignalEmerald)
                             .padding(horizontal = 4.dp, vertical = 1.dp),
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Schedule,
-                        contentDescription = null,
-                        tint = if (urgent) CriticalCoral else InkMuted,
-                        modifier = Modifier.size(11.dp),
-                    )
-                    Text(
-                        text = "${String.format(Locale.US, "%.0fh", contract.expiresInHours)}",
-                        style = MonoSmall.copy(
-                            color = if (urgent) CriticalCoral else InkMuted,
-                            fontSize = 9.sp,
-                            fontWeight = if (urgent) FontWeight.Bold else FontWeight.Normal,
-                        ),
                     )
                 }
             }
@@ -1004,64 +1007,106 @@ private fun ManifestRow(
                 text = contract.productName.ifBlank { contract.cargo.label },
                 fontFamily = SpaceGroteskFont,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                fontSize = 13.5.sp,
                 color = InkWhite,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis,
             )
 
-            // Line 3: Route Track Visual
+            // Line 3: Equipment Rig Badge + Handling Tag + Telemetry
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth(0.95f),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Text(contract.originCode, style = MonoLarge.copy(color = InkWhite, fontSize = 16.sp, fontWeight = FontWeight.Bold))
-                RouteTrackGraphic(accent = accent, modifier = Modifier.weight(1f))
-                Text(contract.destCode, style = MonoLarge.copy(color = InkWhite, fontSize = 16.sp, fontWeight = FontWeight.Bold))
-            }
-
-            // Line 4: Telemetry + Cargo Class
-            Text(
-                text = "${formatCompact(contract.distanceKm)} km  •  ${contract.payloadTons.toInt()}t  •  $${String.format(Locale.US, "%.1f", ratePerKm)}/km  •  ${contract.cargo.label}",
-                style = MonoSmall.copy(color = InkSecondary, fontSize = 8.8.sp),
-                maxLines = 1,
-            )
-
-            // Line 5: Rig & Fleet Readiness
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                when {
-                    atOriginReady > 0 -> Text(
-                        text = "$atOriginReady READY AT ${contract.originCode}",
-                        style = MonoSmall.copy(color = SignalEmerald, fontSize = 8.6.sp, fontWeight = FontWeight.Bold),
-                    )
-                    otherReady > 0 -> Text(
-                        text = "$otherReady COMPATIBLE READY",
-                        style = MonoSmall.copy(color = HighwayAmber, fontSize = 8.6.sp, fontWeight = FontWeight.Bold),
-                    )
-                    !fleetHasRig -> Text(
-                        text = "REQUIRES ${contract.equipmentType.shortLabel}",
-                        style = MonoSmall.copy(color = CriticalCoral, fontSize = 8.6.sp, fontWeight = FontWeight.Bold),
-                    )
-                    else -> Text(
-                        text = "COMPATIBLE UNITS BUSY",
-                        style = MonoSmall.copy(color = InkMuted, fontSize = 8.6.sp),
+                Text(
+                    text = contract.equipmentType.shortLabel,
+                    style = MonoSmall.copy(color = InkDark, fontWeight = FontWeight.Bold, fontSize = 8.sp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(eqAccent)
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+                if (contract.handlingTag.isNotBlank()) {
+                    Text(
+                        text = contract.handlingTag,
+                        style = MonoSmall.copy(color = eqAccent, fontWeight = FontWeight.Bold, fontSize = 8.sp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(eqAccent.copy(alpha = 0.14f))
+                            .border(0.6.dp, eqAccent.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
                     )
                 }
                 Text(
-                    text = "SLA ${String.format(Locale.US, "%.1fh", contract.slaHours)}",
-                    style = MonoSmall.copy(color = InkMuted, fontSize = 8.6.sp),
+                    text = "${contract.payloadTons.toInt()}t • $${String.format(Locale.US, "%.1f", ratePerKm)}/km • SLA ${String.format(Locale.US, "%.1fh", contract.slaHours)}",
+                    style = MonoSmall.copy(color = InkSecondary, fontSize = 8.5.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+            }
+
+            // Line 4: Readiness status + Expiry timer
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(beaconColor),
+                    )
+                    when {
+                        atOriginReady > 0 -> Text(
+                            text = "$atOriginReady READY AT ${contract.originCode}",
+                            style = MonoSmall.copy(color = SignalEmerald, fontSize = 8.4.sp, fontWeight = FontWeight.Bold),
+                        )
+                        otherReady > 0 -> Text(
+                            text = "$otherReady COMPATIBLE READY",
+                            style = MonoSmall.copy(color = HighwayAmber, fontSize = 8.4.sp, fontWeight = FontWeight.Bold),
+                        )
+                        !fleetHasRig -> Text(
+                            text = "NEEDS ${contract.equipmentType.shortLabel}",
+                            style = MonoSmall.copy(color = CriticalCoral, fontSize = 8.4.sp, fontWeight = FontWeight.Bold),
+                        )
+                        else -> Text(
+                            text = "UNITS BUSY",
+                            style = MonoSmall.copy(color = InkMuted, fontSize = 8.4.sp),
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = if (urgent) CriticalCoral else InkMuted,
+                        modifier = Modifier.size(10.dp),
+                    )
+                    Text(
+                        text = "${String.format(Locale.US, "%.0fh", contract.expiresInHours)}",
+                        style = MonoSmall.copy(
+                            color = if (urgent) CriticalCoral else InkMuted,
+                            fontSize = 8.4.sp,
+                            fontWeight = if (urgent) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                    )
+                }
             }
         }
 
-        // Right Payout + Tactile Dispatch Button
+        Spacer(Modifier.width(8.dp))
+
+        // Right Payout + Flat Dispatch Button
         Column(
             horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Column(horizontalAlignment = Alignment.End) {
                 Text(
@@ -1069,17 +1114,24 @@ private fun ManifestRow(
                     style = MonoMedium.copy(color = SignalEmerald, fontSize = 14.5.sp, fontWeight = FontWeight.Bold),
                 )
                 Text(
-                    text = "GROSS $${formatCompact(contract.basePayout)} +$${formatCompact(contract.urgentBonus)}",
-                    style = MonoSmall.copy(color = HighwayAmber, fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                    text = if (contract.urgentBonus > 0) {
+                        "+$${formatCompact(contract.urgentBonus)} urgent"
+                    } else {
+                        "Gross $${formatCompact(contract.basePayout)}"
+                    },
+                    style = MonoSmall.copy(
+                        color = if (contract.urgentBonus > 0) HighwayAmber else InkMuted,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
                 )
             }
             GameActionButton(
                 text = actionLabel,
                 icon = Icons.Rounded.PlayArrow,
-                accent = if (totalReady > 0) accent else Color(0xFF334A70),
+                accent = if (totalReady > 0) accent else Color(0xFF2B3444),
                 contentColor = if (totalReady > 0) InkDark else InkWhite,
                 compact = true,
-                bevelDepth = 3.dp,
                 onClick = onClick,
             )
         }
@@ -1113,7 +1165,7 @@ private fun JobsDropdownTrigger(
             .minimumInteractiveComponentSize()
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(9.dp))
-            .background(if (isHighlighted) Color(0xFF102038) else Color(0xFF0D1729))
+            .background(if (isHighlighted) Color(0xFF1F2631) else Color(0xFF141922))
             .border(
                 width = 1.dp,
                 color = if (isHighlighted) accent.copy(alpha = 0.65f) else HairlineBorder,

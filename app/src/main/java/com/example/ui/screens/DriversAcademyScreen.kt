@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,15 +34,19 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -98,6 +104,19 @@ private enum class AcademyTab(val label: String) {
     TRAINING("TRAINING"),
 }
 
+private enum class DriverPickerFilter(val label: String) {
+    NEEDS_UPGRADE("NEEDS UPGRADE"),
+    BENCH("BENCH"),
+    ACTIVE("ACTIVE"),
+    ALL("ALL"),
+}
+
+private fun DriverProfile.needsTrainingOrPermit(): Boolean {
+    val hasMissingPermit = permits.size < DriverPermit.entries.size
+    val hasUpgradeableSkill = DriverSkillType.entries.any { skillLevel(it) < DriverSystem.MAX_SKILL_LEVEL }
+    return hasMissingPermit || hasUpgradeableSkill
+}
+
 /**
  * Crew HQ, Recruiting Agency & Driver Development Academy.
  */
@@ -112,9 +131,17 @@ fun DriversAcademyScreen(
     onRunSimulatorCamp: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    val accent = Color(0xFFB388FF)
+    val accent = MaritimeCyan
     var selectedTab by remember { mutableStateOf(AcademyTab.OWNED) }
-    var selectedTrainingDriverId by remember { mutableStateOf(uiState.drivers.firstOrNull()?.id) }
+    var selectedTrainingDriverId by remember {
+        mutableStateOf(
+            uiState.drivers.firstOrNull { it.needsTrainingOrPermit() }?.id
+                ?: uiState.drivers.firstOrNull()?.id,
+        )
+    }
+    var showDriverPicker by remember { mutableStateOf(false) }
+    var pickerFilter by remember { mutableStateOf(DriverPickerFilter.NEEDS_UPGRADE) }
+    var pickerSearch by remember { mutableStateOf("") }
     var candidateToHire by remember { mutableStateOf<DriverCandidate?>(null) }
     var hireAssignUnitId by remember { mutableStateOf<String?>(null) }
 
@@ -201,7 +228,7 @@ fun DriversAcademyScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF070F1E))
+                                .background(Color(0xFF12161D))
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -245,7 +272,7 @@ fun DriversAcademyScreen(
                             trailing = "${benchDrivers.size} STANDBY",
                         )
                         if (benchDrivers.isEmpty()) {
-                            GameTelemetryBand(background = Color(0xFF081120)) {
+                            GameTelemetryBand(background = Color(0xFF151A22)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -296,7 +323,7 @@ fun DriversAcademyScreen(
                     }
 
                     AcademyTab.HIRE -> {
-                        GameTelemetryBand(background = Color(0xFF070F1E)) {
+                        GameTelemetryBand(background = Color(0xFF141922)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -348,7 +375,7 @@ fun DriversAcademyScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(if (idx % 2 == 1) Color(0xFF081120) else Color(0xFF0B1528))
+                                    .background(if (idx % 2 == 1) Color(0xFF141922) else Color(0xFF181D25))
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                                     .testTag("candidate_card_${cand.id}"),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -473,58 +500,73 @@ fun DriversAcademyScreen(
                                 accent = accent,
                             )
                         } else {
-                            // Clean Horizontal Driver Selector Strip
+                            // Smart Focused Active Driver Selector Bar (scales cleanly to large fleets)
+                            val assignedRig = uiState.fleet.firstOrNull { it.id == trainingDriver.assignedUnitId }
+                            val tMedia = MediaLibrary.Drivers.resolve(trainingDriver.name, assignedRig?.mode ?: TransportMode.ROAD)
+                            val missingPermits = (DriverPermit.entries.size - trainingDriver.permits.size).coerceAtLeast(0)
+                            val needsUpgradeCount = remember(uiState.drivers) { uiState.drivers.count { it.needsTrainingOrPermit() } }
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFF060B14))
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    .background(Color(0xFF141922))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                uiState.drivers.forEach { d ->
-                                    val selected = d.id == trainingDriver.id
-                                    val media = MediaLibrary.Drivers.resolve(d.name, TransportMode.ROAD)
-                                    val dAccent = d.traits.firstOrNull()?.accent ?: accent
-                                    val rigTag = uiState.fleet.firstOrNull { it.id == d.assignedUnitId }?.callsign ?: "BENCH"
+                                MeridianAsyncImage(
+                                    modelRes = tMedia.portraitRes,
+                                    contentDescription = trainingDriver.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .border(1.5.dp, accent.copy(alpha = 0.7f), CircleShape),
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
                                     Row(
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .widthIn(min = 136.dp, max = 188.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (selected) dAccent.copy(alpha = 0.22f) else Color(0xFF0F192B))
-                                            .border(1.2.dp, if (selected) dAccent else HairlineBorder, RoundedCornerShape(10.dp))
-                                            .clickable { selectedTrainingDriverId = d.id }
-                                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                                            .testTag("training_select_driver_${d.id}"),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        MeridianAsyncImage(
-                                            modelRes = media.portraitRes,
-                                            contentDescription = d.name,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(30.dp)
-                                                .clip(CircleShape)
-                                                .border(1.2.dp, dAccent, CircleShape),
+                                        Text(
+                                            text = "${trainingDriver.name} [${trainingDriver.nationalityCode}]",
+                                            fontFamily = SpaceGroteskFont,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = InkWhite,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
                                         )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = d.name,
-                                                style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 9.8.sp),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = "LV ${d.level} • $rigTag • ${d.permits.size} PRM",
-                                                style = MonoSmall.copy(color = dAccent, fontSize = 7.8.sp, fontWeight = FontWeight.Bold),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
+                                        Text(
+                                            text = "LV ${trainingDriver.level}",
+                                            style = MonoSmall.copy(color = HighwayAmber, fontWeight = FontWeight.ExtraBold, fontSize = 8.2.sp),
+                                        )
                                     }
+                                    Text(
+                                        text = "${assignedRig?.callsign ?: "BENCH RESERVE"} • ${trainingDriver.permits.size}/${DriverPermit.entries.size} PERMITS" +
+                                            if (missingPermits > 0) " ($missingPermits left)" else " (FULL)",
+                                        style = MonoSmall.copy(
+                                            color = if (missingPermits == 0) SignalEmerald else InkSecondary,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
+                                GameSteelButton(
+                                    text = "Switch",
+                                    sublabel = "$needsUpgradeCount open",
+                                    icon = Icons.Rounded.SwapHoriz,
+                                    accent = accent,
+                                    testTagName = "open_smart_driver_picker",
+                                    onClick = { showDriverPicker = true },
+                                    modifier = Modifier.width(104.dp),
+                                )
                             }
                             HorizontalDivider(color = ShowroomHairline)
 
@@ -611,7 +653,7 @@ fun DriversAcademyScreen(
                                                             .height(5.dp)
                                                             .clip(CircleShape)
                                                             .background(
-                                                                if (step <= lv) skill.accent else Color(0xFF1A2942),
+                                                                if (step <= lv) skill.accent else Color(0xFF252D3A),
                                                             ),
                                                     )
                                                 }
@@ -654,14 +696,14 @@ fun DriversAcademyScreen(
                                 accent = MaritimeCyan,
                                 trailing = "${trainingDriver.permits.size}/${DriverPermit.entries.size} HELD",
                             )
-                            GameTelemetryBand(background = Color(0xFF081120)) {
+                            GameTelemetryBand(background = Color(0xFF141922)) {
                                 // Standard included Class CE notice
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(Color(0xFF0D192D))
-                                        .border(1.dp, HairlineBorder, RoundedCornerShape(9.dp))
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF19202B))
+                                        .border(1.dp, HairlineBorder, RoundedCornerShape(8.dp))
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -820,10 +862,206 @@ fun DriversAcademyScreen(
         }
     }
 
+    if (showDriverPicker) {
+        val rigsById = remember(uiState.fleet) { uiState.fleet.associateBy { it.id } }
+        val filteredDrivers = remember(uiState.drivers, pickerFilter, pickerSearch, rigsById) {
+            val q = pickerSearch.trim().lowercase(Locale.US)
+            uiState.drivers.filter { d ->
+                val matchesFilter = when (pickerFilter) {
+                    DriverPickerFilter.NEEDS_UPGRADE -> d.needsTrainingOrPermit()
+                    DriverPickerFilter.BENCH -> d.assignedUnitId == null
+                    DriverPickerFilter.ACTIVE -> d.assignedUnitId != null
+                    DriverPickerFilter.ALL -> true
+                }
+                val rigCallsign = d.assignedUnitId?.let { rigsById[it]?.callsign }.orEmpty()
+                val matchesQuery = q.isEmpty() ||
+                    d.name.lowercase(Locale.US).contains(q) ||
+                    d.nationalityCode.lowercase(Locale.US).contains(q) ||
+                    rigCallsign.lowercase(Locale.US).contains(q)
+                matchesFilter && matchesQuery
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showDriverPicker = false },
+            containerColor = Color(0xFF181D25),
+            title = {
+                Text(
+                    text = "Select Driver (${filteredDrivers.size}/${uiState.drivers.size})",
+                    fontFamily = SpaceGroteskFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = InkWhite,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pickerSearch,
+                        onValueChange = { pickerSearch = it },
+                        placeholder = { Text("Search name, country, or rig...", fontSize = 12.sp, color = InkMuted) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = InkSecondary, modifier = Modifier.size(18.dp)) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = accent,
+                            unfocusedBorderColor = HairlineBorder,
+                            focusedTextColor = InkWhite,
+                            unfocusedTextColor = InkWhite,
+                            cursorColor = accent,
+                            focusedContainerColor = Color(0xFF12161D),
+                            unfocusedContainerColor = Color(0xFF12161D),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("driver_picker_search"),
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        DriverPickerFilter.entries.forEach { f ->
+                            val selected = pickerFilter == f
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (selected) accent else Color(0xFF1F2632))
+                                    .border(1.dp, if (selected) accent else HairlineBorder, RoundedCornerShape(7.dp))
+                                    .clickable { pickerFilter = f }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    .testTag("driver_picker_filter_${f.name}"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = f.label,
+                                    style = MonoSmall.copy(
+                                        color = if (selected) InkDark else InkSecondary,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 8.4.sp,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+
+                    if (filteredDrivers.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF141922))
+                                .border(1.dp, HairlineBorder, RoundedCornerShape(9.dp))
+                                .padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "No drivers match this filter",
+                                fontFamily = SpaceGroteskFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = InkWhite,
+                            )
+                            Text(
+                                text = "Try showing all crew members or clearing the search term.",
+                                style = MonoSmall.copy(color = InkMuted, fontSize = 8.3.sp),
+                            )
+                            TextButton(
+                                onClick = {
+                                    pickerFilter = DriverPickerFilter.ALL
+                                    pickerSearch = ""
+                                },
+                            ) {
+                                Text("SHOW ALL (${uiState.drivers.size})", color = accent, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 310.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            itemsIndexed(filteredDrivers, key = { _, d -> d.id }) { _, d ->
+                                val isSelected = d.id == trainingDriver?.id
+                                val rig = d.assignedUnitId?.let { rigsById[it] }
+                                val media = MediaLibrary.Drivers.resolve(d.name, rig?.mode ?: TransportMode.ROAD)
+                                val missingCount = DriverPermit.entries.size - d.permits.size
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (isSelected) accent.copy(alpha = 0.14f) else Color(0xFF141922))
+                                        .border(1.dp, if (isSelected) accent else HairlineBorder, RoundedCornerShape(9.dp))
+                                        .clickable {
+                                            selectedTrainingDriverId = d.id
+                                            showDriverPicker = false
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .testTag("driver_picker_item_${d.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                ) {
+                                    MeridianAsyncImage(
+                                        modelRes = media.portraitRes,
+                                        contentDescription = d.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .border(1.2.dp, if (isSelected) accent else HairlineBorder, CircleShape),
+                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "${d.name} [${d.nationalityCode}] • LV ${d.level}",
+                                            fontFamily = SpaceGroteskFont,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.5.sp,
+                                            color = InkWhite,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${rig?.callsign ?: "BENCH"} • ${d.permits.size}/${DriverPermit.entries.size} permits" +
+                                                if (missingCount > 0) " • Needs upgrade" else " • Maxed",
+                                            style = MonoSmall.copy(
+                                                color = if (missingCount > 0) HighwayAmber else SignalEmerald,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            Icons.Rounded.CheckCircle,
+                                            contentDescription = "Selected",
+                                            tint = accent,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDriverPicker = false }) {
+                    Text("CLOSE", color = accent, fontWeight = FontWeight.Bold)
+                }
+            },
+        )
+    }
+
     candidateToHire?.let { cand ->
         AlertDialog(
             onDismissRequest = { candidateToHire = null },
-            containerColor = Color(0xFF0E182A),
+            containerColor = Color(0xFF181D25),
             title = {
                 Text(
                     text = "Sign ${cand.name}?",
@@ -847,7 +1085,7 @@ fun DriversAcademyScreen(
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (hireAssignUnitId == null) SignalEmerald.copy(alpha = 0.16f) else Color(0xFF08101E))
+                            .background(if (hireAssignUnitId == null) SignalEmerald.copy(alpha = 0.16f) else Color(0xFF141922))
                             .border(1.dp, if (hireAssignUnitId == null) SignalEmerald else HairlineBorder, RoundedCornerShape(8.dp))
                             .clickable { hireAssignUnitId = null }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -864,7 +1102,7 @@ fun DriversAcademyScreen(
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) MaritimeCyan.copy(alpha = 0.16f) else Color(0xFF08101E))
+                                .background(if (selected) MaritimeCyan.copy(alpha = 0.16f) else Color(0xFF141922))
                                 .border(1.dp, if (selected) MaritimeCyan else HairlineBorder, RoundedCornerShape(8.dp))
                                 .clickable { hireAssignUnitId = unit.id }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -924,7 +1162,7 @@ private fun OwnedDriverRosterRow(
         modifier = Modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
-            .background(if (oddRow) Color(0xFF081120) else Color(0xFF0B1528))
+            .background(if (oddRow) Color(0xFF141922) else Color(0xFF181D25))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("owned_driver_row_${driver.id}"),

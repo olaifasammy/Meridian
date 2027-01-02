@@ -114,9 +114,9 @@ fun TelemetryTopHud(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    0.0f to Color(0xF0050B16),
-                    0.85f to Color(0xDC081326),
-                    1.0f to Color(0x00081326),
+                    0.0f to Color(0xF512161D),
+                    0.85f to Color(0xE8141922),
+                    1.0f to Color(0x00141922),
                 ),
             ),
     ) {
@@ -147,8 +147,8 @@ fun TelemetryTopHud(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .border(2.dp, activeDiv.accent, CircleShape)
-                                .background(Color(0xFF0A1426)),
+                                .border(1.5.dp, activeDiv.accent.copy(alpha = 0.85f), CircleShape)
+                                .background(Color(0xFF181D25)),
                             contentAlignment = Alignment.Center,
                         ) {
                             val companyLogo = CompanyLogoCatalog.forIndex(uiState.companyLogoIndex)
@@ -167,7 +167,7 @@ fun TelemetryTopHud(
                                 .size(15.dp)
                                 .clip(CircleShape)
                                 .background(activeDiv.accent)
-                                .border(1.5.dp, Color(0xFF050B16), CircleShape),
+                                .border(1.5.dp, Color(0xFF0F1319), CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -188,7 +188,7 @@ fun TelemetryTopHud(
                                     .size(10.dp)
                                     .clip(CircleShape)
                                     .background(GoldHighlight)
-                                    .border(1.5.dp, Color(0xFF050B16), CircleShape),
+                                    .border(1.5.dp, Color(0xFF0F1319), CircleShape),
                             )
                         }
                     }
@@ -220,13 +220,9 @@ fun TelemetryTopHud(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(Color(0xFF1A1508), Color(0xFF281F0A)),
-                                ),
-                            )
-                            .border(1.dp, Color(0xFFF5B82E).copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1E1B14))
+                            .border(1.dp, Color(0xFFE5A93B).copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                             .testTag("hud_gold_counter"),
                     ) {
@@ -263,13 +259,9 @@ fun TelemetryTopHud(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(Color(0xFF0A1628), Color(0xFF10223B)),
-                                ),
-                            )
-                            .border(1.dp, SignalEmerald.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF161E1D))
+                            .border(1.dp, SignalEmerald.copy(alpha = 0.42f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                             .testTag("hud_cash_counter"),
                     ) {

@@ -49,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -178,14 +179,26 @@ fun HubsScreen(
     var routeModeFilter by remember { mutableStateOf(RouteModeFilter.ALL) }
     var routeSort by remember { mutableStateOf(RouteSort.NEWEST) }
 
-    val totalDailyCap = remember(uiState.openedRoutes) { uiState.openedRoutes.sumOf { it.dailyDemandTons } }
+    val divRoutes = remember(uiState.openedRoutes, activeDiv) {
+        uiState.openedRoutes.filter { it.mode == activeDiv }
+    }
+    val divHubs = remember(activeDiv) {
+        WorldCatalog.activeRegionHubs.filter {
+            when (activeDiv) {
+                TransportMode.ROAD -> true
+                TransportMode.SEA -> it.supportsSea
+                TransportMode.AIR -> it.supportsAir
+            }
+        }
+    }
+    val totalDailyCap = remember(divRoutes) { divRoutes.sumOf { it.dailyDemandTons } }
     val avgLevel = remember(uiState.unlockedHubCodes, uiState.hubLevels) {
         if (uiState.unlockedHubCodes.isEmpty()) 1.0
         else uiState.unlockedHubCodes.map { uiState.hubLevelOf(it) }.average()
     }
 
-    val filteredHubs = remember(uiState.unlockedHubCodes, uiState.hubLevels, hubSearch, hubFilter, hubSort) {
-        WorldCatalog.activeRegionHubs
+    val filteredHubs = remember(divHubs, uiState.unlockedHubCodes, uiState.hubLevels, hubSearch, hubFilter, hubSort) {
+        divHubs
             .filter { h ->
                 val unlocked = h.code in uiState.unlockedHubCodes
                 val searchOk = hubSearch.isBlank() ||
@@ -216,18 +229,17 @@ fun HubsScreen(
             }
     }
 
-    val filteredRoutes = remember(uiState.openedRoutes, routeSearch, routeModeFilter, routeSort) {
-        uiState.openedRoutes
+    val filteredRoutes = remember(divRoutes, routeSearch, routeModeFilter, routeSort) {
+        divRoutes
             .filter { rt ->
                 val oName = WorldCatalog.hubsByCode[rt.originCode]?.name ?: ""
                 val dName = WorldCatalog.hubsByCode[rt.destCode]?.name ?: ""
-                val modeOk = routeModeFilter.mode == null || rt.mode == routeModeFilter.mode
                 val searchOk = routeSearch.isBlank() ||
                     rt.originCode.contains(routeSearch, true) ||
                     rt.destCode.contains(routeSearch, true) ||
                     oName.contains(routeSearch, true) ||
                     dName.contains(routeSearch, true)
-                modeOk && searchOk
+                searchOk
             }
             .let { list ->
                 when (routeSort) {
@@ -301,7 +313,7 @@ fun HubsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF0A1426))
+                    .background(Color(0xFF141922))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
@@ -318,7 +330,7 @@ fun HubsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF070E1B))
+                    .background(Color(0xFF12161D))
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -330,7 +342,7 @@ fun HubsScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (active) MaritimeCyan.copy(alpha = 0.22f) else Color(0xFF0B1322))
+                            .background(if (active) MaritimeCyan.copy(alpha = 0.22f) else Color(0xFF141922))
                             .border(1.dp, if (active) MaritimeCyan else HairlineBorder, RoundedCornerShape(6.dp))
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                     ) {
@@ -356,12 +368,12 @@ fun HubsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF0A1426))
+                    .background(Color(0xFF141922))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 HubSubTabButton(
-                    label = "TERMINALS (${uiState.unlockedHubCodes.size}/${WorldCatalog.activeRegionHubs.size})",
+                    label = "TERMINALS (${uiState.unlockedHubCodes.count { c -> divHubs.any { it.code == c } }}/${divHubs.size})",
                     icon = Icons.Rounded.Hub,
                     selected = selectedSubTab == 0,
                     accent = activeDiv.accent,
@@ -370,7 +382,7 @@ fun HubsScreen(
                     modifier = Modifier.weight(1f),
                 )
                 HubSubTabButton(
-                    label = "ROUTES (${uiState.openedRoutes.size})",
+                    label = "ROUTES (${divRoutes.size})",
                     icon = Icons.Rounded.AltRoute,
                     selected = selectedSubTab == 1,
                     accent = activeDiv.accent,
@@ -388,7 +400,7 @@ fun HubsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF070D19))
+                        .background(Color(0xFF12161D))
                         .padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -416,8 +428,8 @@ fun HubsScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = activeDiv.accent,
                                 unfocusedBorderColor = HairlineBorder,
-                                focusedContainerColor = Color(0xFF060C18),
-                                unfocusedContainerColor = Color(0xFF060C18),
+                                focusedContainerColor = Color(0xFF11151C),
+                                unfocusedContainerColor = Color(0xFF11151C),
                             ),
                             modifier = Modifier.weight(1f).height(48.dp),
                         )
@@ -438,15 +450,17 @@ fun HubsScreen(
                             .padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        HubFilter.entries.forEach { f ->
-                            val sel = f == hubFilter
-                            FilterChipPill(
-                                label = f.label,
-                                selected = sel,
-                                accent = activeDiv.accent,
-                                onClick = { hubFilter = f },
-                            )
-                        }
+                        HubFilter.entries
+                            .filter { it != HubFilter.SEA && it != HubFilter.AIR }
+                            .forEach { f ->
+                                val sel = f == hubFilter
+                                FilterChipPill(
+                                    label = f.label,
+                                    selected = sel,
+                                    accent = activeDiv.accent,
+                                    onClick = { hubFilter = f },
+                                )
+                            }
                     }
                 }
                 GameSectionStrip(
@@ -482,13 +496,13 @@ fun HubsScreen(
                     val canAffordUnlock = uiState.cash >= hub.unlockCost
                     val upgradeCost = WorldCatalog.upgradeCostForHub(hub, level)
                     val canUpgrade = unlocked && level < hub.maxLevel && uiState.cash >= upgradeCost
-                    val routeCount = uiState.openedRoutes.count { it.originCode == hub.code || it.destCode == hub.code }
-                    val stationed = uiState.fleet.count { it.currentHubCode == hub.code }
+                    val routeCount = uiState.divisionOpenedRoutes.count { it.originCode == hub.code || it.destCode == hub.code }
+                    val stationed = uiState.divisionFleet.count { it.currentHubCode == hub.code }
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (idx % 2 == 1) Color(0xFF0A1220) else Color(0xFF070C17))
+                            .background(if (idx % 2 == 1) Color(0xFF141922) else Color(0xFF12161D))
                             .clickable { inspectedHub = hub }
                             .padding(vertical = 12.dp)
                             .padding(end = 12.dp),
@@ -561,9 +575,7 @@ fun HubsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                ModeCapBadge("ROAD", true, HighwayAmber)
-                                ModeCapBadge("SEA", hub.supportsSea, MaritimeCyan)
-                                ModeCapBadge("AIR", hub.supportsAir, SignalEmerald)
+                                ModeCapBadge(activeDiv.shortLabel, true, activeDiv.accent)
                                 Text(
                                     text = "DEM $effDemand  •  $routeCount RT  •  $stationed UNIT",
                                     style = MonoSmall.copy(color = InkSecondary, fontSize = 8.8.sp, fontWeight = FontWeight.Bold),
@@ -595,51 +607,26 @@ fun HubsScreen(
                                     style = MonoSmall.copy(color = InkMuted, fontSize = 8.8.sp),
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (unlocked) {
-                                        Box(
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(Color(0xFF14243D))
-                                                .border(1.dp, MaritimeCyan.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                                                .clickable {
-                                                    routeDialogOrigin = hub.code
-                                                    showOpenRouteDialog = true
-                                                }
-                                                .padding(horizontal = 9.dp, vertical = 7.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text("+ ROUTE", style = MonoSmall.copy(color = MaritimeCyan, fontWeight = FontWeight.Bold, fontSize = 9.sp))
-                                        }
-                                    }
-                                    if (!unlocked) {
-                                        GameActionButton(
-                                            text = "BUY",
-                                            sublabel = "$${formatCompact(hub.unlockCost)}",
-                                            icon = Icons.Rounded.Lock,
-                                            accent = if (canAffordUnlock) activeDiv.accent else Color(0xFF334A70),
-                                            enabled = canAffordUnlock,
-                                            compact = true,
-                                            bevelDepth = 3.dp,
-                                            testTagName = "unlock_hub_${hub.code}",
-                                            onClick = { pendingSpend = PendingHubSpend.BuyHub(hub) },
-                                        )
-                                    } else if (level < hub.maxLevel) {
-                                        GameActionButton(
-                                            text = "LV ${level + 1}",
-                                            sublabel = "$${formatCompact(upgradeCost)}",
-                                            icon = Icons.Rounded.Upgrade,
-                                            accent = if (canUpgrade) SignalEmerald else Color(0xFF334A70),
-                                            contentColor = InkDark,
-                                            enabled = canUpgrade,
-                                            compact = true,
-                                            bevelDepth = 3.dp,
-                                            testTagName = "upgrade_hub_${hub.code}",
-                                            onClick = { pendingSpend = PendingHubSpend.UpgradeHub(hub, level, upgradeCost) },
-                                        )
-                                    } else {
-                                        Text("MAXED", style = MonoSmall.copy(color = HighwayAmber, fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
-                                    }
+                                    Text(
+                                        text = when {
+                                            !unlocked -> "BUY $${formatCompact(hub.unlockCost)}"
+                                            level < hub.maxLevel -> "UPG $${formatCompact(upgradeCost)}"
+                                            else -> "MAXED"
+                                        },
+                                        style = MonoSmall.copy(
+                                            color = when {
+                                                !unlocked -> if (canAffordUnlock) activeDiv.accent else InkMuted
+                                                level < hub.maxLevel -> if (canUpgrade) SignalEmerald else InkMuted
+                                                else -> HighwayAmber
+                                            },
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.5.sp,
+                                        ),
+                                    )
+                                    Text(
+                                        text = "›",
+                                        style = MonoMedium.copy(color = InkMuted, fontSize = 14.sp),
+                                    )
                                 }
                             }
                         }
@@ -657,7 +644,7 @@ fun HubsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (idx % 2 == 1) Color(0xFF09101C) else Color(0xFF060B15))
+                        .background(if (idx % 2 == 1) Color(0xFF09101C) else Color(0xFF11151C))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -679,7 +666,7 @@ fun HubsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF070D19))
+                        .background(Color(0xFF12161D))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -718,8 +705,8 @@ fun HubsScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = activeDiv.accent,
                                 unfocusedBorderColor = HairlineBorder,
-                                focusedContainerColor = Color(0xFF060C18),
-                                unfocusedContainerColor = Color(0xFF060C18),
+                                focusedContainerColor = Color(0xFF11151C),
+                                unfocusedContainerColor = Color(0xFF11151C),
                             ),
                             modifier = Modifier.weight(1f).height(48.dp),
                         )
@@ -737,15 +724,12 @@ fun HubsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        RouteModeFilter.entries.forEach { mf ->
-                            val sel = mf == routeModeFilter
-                            FilterChipPill(
-                                label = mf.label,
-                                selected = sel,
-                                accent = mf.mode?.accent ?: activeDiv.accent,
-                                onClick = { routeModeFilter = mf },
-                            )
-                        }
+                        FilterChipPill(
+                            label = "${activeDiv.shortLabel} CORRIDORS",
+                            selected = true,
+                            accent = activeDiv.accent,
+                            onClick = { },
+                        )
                     }
                 }
                 GameSectionStrip(
@@ -793,7 +777,7 @@ fun HubsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (idx % 2 == 1) Color(0xFF0A1220) else Color(0xFF070C17))
+                            .background(if (idx % 2 == 1) Color(0xFF141922) else Color(0xFF12161D))
                             .clickable { inspectedRoute = route }
                             .padding(vertical = 12.dp)
                             .padding(end = 14.dp)
@@ -1057,7 +1041,7 @@ private fun HubDetailUpgradeDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF070E1B))
+                    .background(Color(0xFF12161D))
                     .border(1.5.dp, if (unlocked) SignalEmerald.copy(alpha = 0.65f) else StrongBorder, RoundedCornerShape(18.dp)),
             ) {
             Box(modifier = Modifier.fillMaxWidth().height(126.dp)) {
@@ -1067,7 +1051,7 @@ private fun HubDetailUpgradeDialog(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0.0f to Color(0x44060B15), 1.0f to Color(0xFF070E1B))))
+                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0.0f to Color(0x4411151C), 1.0f to Color(0xFF12161D))))
                 IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd)) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = InkWhite)
                 }
@@ -1107,13 +1091,17 @@ private fun HubDetailUpgradeDialog(
                     hub.restrictedCargo.forEach { CargoMiniTag("NO ${it.shortCargoLabel()}", allowed = false) }
                 }
                 if (unlocked) {
-                    GameSteelButton(
-                        text = "Open Route From ${hub.code}",
-                        icon = Icons.Rounded.AltRoute,
-                        accent = MaritimeCyan,
+                    TextButton(
                         onClick = onQuickOpenRoute,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .align(Alignment.End),
+                    ) {
+                        Text(
+                            text = "+ Open Route From ${hub.code}",
+                            style = MonoSmall.copy(color = MaritimeCyan, fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                        )
+                    }
                 }
                 if (unlocked && level < hub.maxLevel) {
                     Text(
@@ -1187,7 +1175,7 @@ private fun RouteDetailDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF070E1B))
+                    .background(Color(0xFF12161D))
                     .border(1.5.dp, route.mode.accent.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
             ) {
             Box(modifier = Modifier.fillMaxWidth().height(114.dp)) {
@@ -1197,7 +1185,7 @@ private fun RouteDetailDialog(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0.0f to Color(0x44060B15), 1.0f to Color(0xFF070E1B))))
+                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0.0f to Color(0x4411151C), 1.0f to Color(0xFF12161D))))
                 IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd)) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = InkWhite)
                 }
@@ -1216,7 +1204,12 @@ private fun RouteDetailDialog(
                         IntelMiniStat("NET/TRIP", "+$${formatCompact(detail.estimatedNetProfit)}", SignalEmerald)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Est. Fuel: $${formatCompact(detail.estimatedFuelCost)}  •  Port Fees: $${formatCompact(detail.handlingFees)}", style = MonoSmall.copy(color = InkMuted, fontSize = 9.2.sp))
+                        val feeLabel = when (route.mode) {
+                            TransportMode.ROAD -> "Tolls & Fees"
+                            TransportMode.SEA -> "Port Fees"
+                            TransportMode.AIR -> "Landing Fees"
+                        }
+                        Text("Est. Fuel: $${formatCompact(detail.estimatedFuelCost)}  •  $feeLabel: $${formatCompact(detail.handlingFees)}", style = MonoSmall.copy(color = InkMuted, fontSize = 9.2.sp))
                         Text("${unitsRunning.size} LIVE", style = MonoSmall.copy(color = if (unitsRunning.isNotEmpty()) SignalEmerald else InkMuted, fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
                     }
                     if (detail.isLongDistanceWarning && detail.distanceWarningText != null) {
@@ -1292,7 +1285,7 @@ private fun HubSubTabButton(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) accent.copy(alpha = 0.22f) else Color(0xFF0E1A2E))
+            .background(if (selected) accent.copy(alpha = 0.22f) else Color(0xFF181D25))
             .border(if (selected) 1.5.dp else 1.dp, if (selected) accent else HairlineBorder, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp, horizontal = 8.dp)
@@ -1370,7 +1363,7 @@ private fun OpenRouteDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF070E1B))
+                    .background(Color(0xFF12161D))
                     .border(1.5.dp, StrongBorder, RoundedCornerShape(18.dp)),
             ) {
             Box(modifier = Modifier.fillMaxWidth().height(112.dp)) {
@@ -1380,7 +1373,7 @@ private fun OpenRouteDialog(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0.0f to Color(0x44060B15), 1.0f to Color(0xFF070E1B))))
+                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0.0f to Color(0x4411151C), 1.0f to Color(0xFF12161D))))
                 IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd)) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = InkWhite)
                 }
@@ -1406,7 +1399,7 @@ private fun OpenRouteDialog(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) SignalEmerald.copy(alpha = 0.2f) else Color(0xFF0F1C33))
+                                    .background(if (active) SignalEmerald.copy(alpha = 0.2f) else Color(0xFF1F2631))
                                     .border(1.dp, if (active) SignalEmerald else HairlineBorder, RoundedCornerShape(8.dp))
                                     .clickable { originCode = hub.code }
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1419,26 +1412,17 @@ private fun OpenRouteDialog(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TransportMode.entries.forEach { m ->
-                        val supported = when (m) {
-                            TransportMode.ROAD -> true
-                            TransportMode.SEA -> originHub.supportsSea
-                            TransportMode.AIR -> originHub.supportsAir
-                        }
-                        val active = mode == m
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active && supported) m.accent.copy(alpha = 0.22f) else Color(0xFF0F1C33))
-                                .border(1.dp, if (active && supported) m.accent else HairlineBorder, RoundedCornerShape(8.dp))
-                                .clickable(enabled = supported) { mode = m }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(m.shortLabel, style = MonoSmall.copy(color = if (supported) (if (active) m.accent else InkWhite) else InkMuted, fontWeight = FontWeight.Bold, fontSize = 10.sp))
-                        }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(mode.accent.copy(alpha = 0.18f))
+                            .border(1.dp, mode.accent, RoundedCornerShape(8.dp))
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("${mode.shortLabel} CORRIDOR", style = MonoSmall.copy(color = mode.accent, fontWeight = FontWeight.Bold, fontSize = 10.sp))
                     }
                 }
 
@@ -1464,8 +1448,8 @@ private fun OpenRouteDialog(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = mode.accent,
                             unfocusedBorderColor = HairlineBorder,
-                            focusedContainerColor = Color(0xFF060C18),
-                            unfocusedContainerColor = Color(0xFF060C18),
+                            focusedContainerColor = Color(0xFF11151C),
+                            unfocusedContainerColor = Color(0xFF11151C),
                         ),
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                     )
@@ -1488,7 +1472,7 @@ private fun OpenRouteDialog(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (active) mode.accent.copy(alpha = 0.24f) else Color(0xFF0F1C33))
+                                        .background(if (active) mode.accent.copy(alpha = 0.24f) else Color(0xFF1F2631))
                                         .border(1.dp, if (active) mode.accent else HairlineBorder, RoundedCornerShape(8.dp))
                                         .clickable { destCode = d.code }
                                         .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -1588,7 +1572,7 @@ private fun FilterChipPill(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(7.dp))
-            .background(if (selected) accent.copy(alpha = 0.22f) else Color(0xFF0F1B30))
+            .background(if (selected) accent.copy(alpha = 0.22f) else Color(0xFF1F2631))
             .border(1.dp, if (selected) accent else HairlineBorder, RoundedCornerShape(7.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 6.dp),
@@ -1616,7 +1600,7 @@ private fun SortCycleChip(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(9.dp))
-            .background(Color(0xFF14243D))
+            .background(Color(0xFF1F2631))
             .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(9.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 10.dp)

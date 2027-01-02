@@ -132,7 +132,7 @@ fun FinanceScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0A1220))
+                .background(Color(0xFF141922))
                 .padding(horizontal = 10.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {

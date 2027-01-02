@@ -293,7 +293,7 @@ fun DispatchContractDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF070E1B))
+                        .background(Color(0xFF12161D))
                         .border(width = 0.8.dp, color = HairlineBorder.copy(alpha = 0.55f))
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -450,7 +450,7 @@ fun DispatchContractDialog(
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF060B15))
+                                    .background(Color(0xFF11151C))
                                     .border(1.dp, StrongBorder.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
                                     .padding(horizontal = 12.dp),
                             ) {
@@ -605,7 +605,7 @@ fun DispatchContractDialog(
                                 .fillMaxWidth()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color(0xFF0D182C), Color(0xFF070C17)),
+                                        listOf(Color(0xFF0D182C), Color(0xFF12161D)),
                                     ),
                                 )
                                 .border(width = 1.dp, color = accent.copy(alpha = 0.35f))
@@ -720,7 +720,7 @@ private fun CompatibleDispatchUnitRow(
     val onTime = estHours <= slaHours
     val rowBg = when {
         selected -> accent.copy(alpha = 0.14f)
-        zebra -> Color(0xFF0A1426)
+        zebra -> Color(0xFF141922)
         else -> SlateSurface
     }
 
@@ -858,7 +858,7 @@ private fun ModalFilterChip(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(7.dp))
-            .background(if (selected) accent.copy(alpha = 0.22f) else Color(0xFF0F1B30))
+            .background(if (selected) accent.copy(alpha = 0.22f) else Color(0xFF1F2631))
             .border(1.dp, if (selected) accent else HairlineBorder, RoundedCornerShape(7.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 5.dp),

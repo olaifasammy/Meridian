@@ -222,7 +222,7 @@ fun SetupWizardScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color(0xFF0E1B31), Color(0xFF070E1B))))
+                .background(Brush.verticalGradient(listOf(Color(0xFF181D25), Color(0xFF12161D))))
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -477,7 +477,7 @@ private fun WizardStepCompany(
                     modifier = Modifier
                         .size(58.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF0A1426))
+                        .background(Color(0xFF141922))
                         .border(2.dp, activeLogo.accent, CircleShape)
                         .padding(3.dp),
                     contentAlignment = Alignment.Center,
@@ -513,7 +513,7 @@ private fun WizardStepCompany(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) HighwayAmber.copy(alpha = 0.2f) else Color(0xFF0C1526))
+                            .background(if (active) HighwayAmber.copy(alpha = 0.2f) else Color(0xFF181D25))
                             .border(1.dp, if (active) HighwayAmber else HairlineBorder, RoundedCornerShape(8.dp))
                             .clickable { onNameChange(preset) }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -565,7 +565,7 @@ private fun WizardStepCompany(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF060C18))
+                                        .background(Color(0xFF11151C))
                                         .border(1.5.dp, if (selected) logo.accent else StrongBorder.copy(alpha = 0.6f), CircleShape)
                                         .padding(2.dp),
                                 ) {
@@ -627,7 +627,7 @@ private fun WizardStepRegion(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0.0f to Color(0x55060B15), 1.0f to ObsidianCanvas)))
+                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0.0f to Color(0x5511151C), 1.0f to ObsidianCanvas)))
                 Column(modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Text("REGION FIRST", style = MonoSmall.copy(color = MaritimeCyan, fontWeight = FontWeight.Bold, fontSize = 10.sp))
                     Text("Choose where your empire begins", fontFamily = SpaceGroteskFont, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = InkWhite)
@@ -644,8 +644,8 @@ private fun WizardStepRegion(
                     .background(
                         when {
                             selected -> MaritimeCyan.copy(alpha = 0.16f)
-                            idx % 2 == 1 -> Color(0xFF0A1220)
-                            else -> Color(0xFF070C17)
+                            idx % 2 == 1 -> Color(0xFF141922)
+                            else -> Color(0xFF12161D)
                         },
                     )
                     .clickable(enabled = region.unlocked) { onSelectRegion(region) }
@@ -708,7 +708,7 @@ private fun WizardStepStarterHubs(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0.0f to Color(0x55060B15), 1.0f to ObsidianCanvas)))
+                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0.0f to Color(0x5511151C), 1.0f to ObsidianCanvas)))
                 Column(modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Text("${region.displayName.uppercase(Locale.US)}  •  3 STARTER OPTIONS", style = MonoSmall.copy(color = SignalEmerald, fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
                     Text("Pick 1 small starter hub FREE", fontFamily = SpaceGroteskFont, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = InkWhite)
@@ -722,7 +722,7 @@ private fun WizardStepStarterHubs(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (selected) SignalEmerald.copy(alpha = 0.14f) else if (idx % 2 == 1) Color(0xFF0A1220) else Color(0xFF070C17))
+                    .background(if (selected) SignalEmerald.copy(alpha = 0.14f) else if (idx % 2 == 1) Color(0xFF141922) else Color(0xFF12161D))
                     .clickable { onSelectHq(hub.code) }
                     .padding(end = 14.dp, top = 12.dp, bottom = 12.dp)
                     .testTag("wizard_hq_${hub.code}"),
@@ -826,7 +826,7 @@ private fun WizardStepStarterRoutes(
 
         // Mode Switcher
         Row(
-            modifier = Modifier.fillMaxWidth().background(Color(0xFF0A1426)).padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().background(Color(0xFF141922)).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             listOf(
@@ -840,7 +840,7 @@ private fun WizardStepStarterRoutes(
                         .weight(1f)
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (!ok) Color(0xFF070C16) else if (active) mode.accent.copy(alpha = 0.22f) else Color(0xFF0E1A2E))
+                        .background(if (!ok) Color(0xFF070C16) else if (active) mode.accent.copy(alpha = 0.22f) else Color(0xFF181D25))
                         .border(if (active) 1.5.dp else 1.dp, if (active && ok) mode.accent else HairlineBorder, RoundedCornerShape(8.dp))
                         .clickable(enabled = ok) { onSelectMode(mode) }
                         .padding(vertical = 8.dp),
@@ -866,7 +866,7 @@ private fun WizardStepStarterRoutes(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (selected) selectedMode.accent.copy(alpha = 0.14f) else if (idx % 2 == 1) Color(0xFF0A1220) else Color(0xFF070C17))
+                        .background(if (selected) selectedMode.accent.copy(alpha = 0.14f) else if (idx % 2 == 1) Color(0xFF141922) else Color(0xFF12161D))
                         .clickable { onSelectDest(rt.destCode) }
                         .padding(end = 14.dp, top = 12.dp, bottom = 12.dp)
                         .testTag("wizard_dest_${rt.destCode}"),
@@ -888,7 +888,7 @@ private fun WizardStepStarterRoutes(
                 Spacer(Modifier.height(8.dp))
                 GameSectionStrip(title = "PRE-PURCHASE CORRIDOR INTEL", accent = SignalEmerald, trailing = "${detail.route.originCode} ↔ ${detail.route.destCode}")
                 Column(
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF0A1426)).padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().background(Color(0xFF141922)).padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -954,7 +954,7 @@ private fun WizardStepAssetAndLaunch(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (selected) routeQuote.mode.accent.copy(alpha = 0.14f) else if (idx % 2 == 1) Color(0xFF0A1220) else Color(0xFF070C17))
+                    .background(if (selected) routeQuote.mode.accent.copy(alpha = 0.14f) else if (idx % 2 == 1) Color(0xFF141922) else Color(0xFF12161D))
                     .clickable { onSelectTemplate(tpl.modelId) }
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                     .testTag("wizard_asset_${tpl.modelId}"),

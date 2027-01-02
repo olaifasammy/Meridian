@@ -18,12 +18,46 @@ class GameSaveStore(context: Context) {
             put("logoIdx", state.companyLogoIndex)
             put("hq", state.hqHubCode)
             put("region", state.activeRegion.name)
+            put("activeDiv", state.activeDivision.name)
             put("savedAt", nowMs)
             put("day", state.gameDay)
             put("hour", state.gameHourFloat)
             put("cash", state.cash)
             put("gold", state.gold)
             put("debt", state.loanDebt)
+            put("savingsBal", state.savingsBalance)
+            put("savingsInt", state.savingsInterestEarned)
+            put("loans", JSONArray().apply {
+                state.loans.forEach { ln ->
+                    put(JSONObject().apply {
+                        put("id", ln.id)
+                        put("bankId", ln.bankId)
+                        put("bankName", ln.bankName)
+                        put("origP", ln.originalPrincipal)
+                        put("remB", ln.remainingBalance)
+                        put("rate", ln.dailyRatePct)
+                        put("origDay", ln.originationDay)
+                        put("term", ln.termDays)
+                        put("daysRem", ln.daysRemaining)
+                        put("autoPay", ln.autoPayEnabled)
+                    })
+                }
+            })
+            put("ledger", JSONArray().apply {
+                state.ledger.take(100).forEach { tx ->
+                    put(JSONObject().apply {
+                        put("id", tx.id)
+                        put("day", tx.day)
+                        put("hour", tx.hour)
+                        put("cat", tx.category.name)
+                        put("title", tx.title)
+                        put("detail", tx.detail)
+                        put("amt", tx.amount)
+                        put("bal", tx.balanceAfter)
+                        if (tx.mode != null) put("mode", tx.mode.name)
+                    })
+                }
+            })
             put("diesel", state.dieselPrice)
             put("jetFuel", state.jetFuelPrice)
             put("rev", state.totalRevenue)
@@ -31,6 +65,8 @@ class GameSaveStore(context: Context) {
             put("maintExp", state.totalMaintenanceExpense)
             put("payExp", state.totalPayrollExpense)
             put("intExp", state.totalInterestExpense)
+            put("capexExp", state.totalCapexExpense)
+            put("permitExp", state.totalPermitExpense)
             put("co2", state.totalCo2Tons)
             put("xp", state.reputationXp)
             put("deliv", state.totalDeliveries)
@@ -230,11 +266,81 @@ class GameSaveStore(context: Context) {
                     if (code in WorldCatalog.hubsByCode) hubChargers.add(code)
                 }
             }
+            val legacyDebt = root.optDouble("debt", 0.0)
+            val savedLoans = buildList {
+                root.optJSONArray("loans")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val lo = arr.optJSONObject(i) ?: continue
+                        val rem = lo.optDouble("remB", 0.0)
+                        if (rem <= 0.5) continue
+                        add(
+                            LoanFacility(
+                                id = lo.optString("id", "ln_$i"),
+                                bankId = lo.optString("bankId", "continental_trust"),
+                                bankName = lo.optString("bankName", "Continental Commercial Trust"),
+                                originalPrincipal = lo.optDouble("origP", rem).coerceAtLeast(rem),
+                                remainingBalance = rem,
+                                dailyRatePct = lo.optDouble("rate", 1.10),
+                                originationDay = lo.optInt("origDay", 1),
+                                termDays = lo.optInt("term", 14).coerceAtLeast(1),
+                                daysRemaining = lo.optInt("daysRem", 14).coerceAtLeast(1),
+                                autoPayEnabled = lo.optBoolean("autoPay", true),
+                            ),
+                        )
+                    }
+                }
+            }
+            val migratedLoans = if (savedLoans.isEmpty() && legacyDebt > 1.0) {
+                listOf(
+                    LoanFacility(
+                        id = "ln_legacy",
+                        bankId = "continental_trust",
+                        bankName = "Continental Commercial Trust",
+                        originalPrincipal = legacyDebt,
+                        remainingBalance = legacyDebt,
+                        dailyRatePct = 1.10,
+                        originationDay = root.optInt("day", 1),
+                        termDays = 14,
+                        daysRemaining = 14,
+                        autoPayEnabled = true,
+                    ),
+                )
+            } else savedLoans
+            val effectiveDebt = if (migratedLoans.isNotEmpty()) migratedLoans.sumOf { it.remainingBalance } else 0.0
+            val savedLedger = buildList {
+                root.optJSONArray("ledger")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val tx = arr.optJSONObject(i) ?: continue
+                        val cat = runCatching { FinanceTxnCategory.valueOf(tx.optString("cat")) }.getOrNull() ?: continue
+                        val modeStr = tx.optString("mode", "")
+                        val mode = if (modeStr.isNotBlank()) runCatching { TransportMode.valueOf(modeStr) }.getOrNull() else null
+                        add(
+                            FinanceTransaction(
+                                id = tx.optLong("id", i.toLong()),
+                                day = tx.optInt("day", 1),
+                                hour = tx.optInt("hour", 0),
+                                category = cat,
+                                title = tx.optString("title"),
+                                detail = tx.optString("detail"),
+                                amount = tx.optDouble("amt", 0.0),
+                                balanceAfter = tx.optDouble("bal", 0.0),
+                                mode = mode,
+                            ),
+                        )
+                    }
+                }
+            }
+            val savedActiveDiv = runCatching {
+                val rawDiv = root.optString("activeDiv", "")
+                if (rawDiv.isNotBlank()) TransportMode.valueOf(rawDiv)
+                else reconciledFleet.firstOrNull()?.mode ?: TransportMode.ROAD
+            }.getOrDefault(reconciledFleet.firstOrNull()?.mode ?: TransportMode.ROAD)
             MeridianUiState(
                 companyName = root.optString("companyName", "Meridian Europe").ifBlank { "Meridian Europe" },
                 companyLogoIndex = root.optInt("logoIdx", 0).coerceIn(0, CompanyLogoCatalog.presets.lastIndex),
                 hqHubCode = hq,
                 activeRegion = region,
+                activeDivision = savedActiveDiv,
                 hasExistingSave = true,
                 showWelcomeScreen = true,
                 wizardCompleted = root.optBoolean("wizDone", true),
@@ -246,7 +352,11 @@ class GameSaveStore(context: Context) {
                 gameHourFloat = root.optDouble("hour", 6.0),
                 cash = root.optDouble("cash", 148_500.0),
                 gold = root.optInt("gold", 75),
-                loanDebt = root.optDouble("debt", 0.0),
+                loanDebt = effectiveDebt,
+                loans = migratedLoans,
+                savingsBalance = root.optDouble("savingsBal", 0.0).coerceAtLeast(0.0),
+                savingsInterestEarned = root.optDouble("savingsInt", 0.0).coerceAtLeast(0.0),
+                ledger = savedLedger,
                 dieselPrice = root.optDouble("diesel", 1.62),
                 jetFuelPrice = root.optDouble("jetFuel", 0.94),
                 totalRevenue = root.optDouble("rev", 0.0),
@@ -254,6 +364,8 @@ class GameSaveStore(context: Context) {
                 totalMaintenanceExpense = root.optDouble("maintExp", 0.0),
                 totalPayrollExpense = root.optDouble("payExp", 0.0),
                 totalInterestExpense = root.optDouble("intExp", 0.0),
+                totalCapexExpense = root.optDouble("capexExp", 0.0),
+                totalPermitExpense = root.optDouble("permitExp", 0.0),
                 totalCo2Tons = root.optDouble("co2", 0.0),
                 reputationXp = root.optInt("xp", 0),
                 totalDeliveries = root.optInt("deliv", 0),

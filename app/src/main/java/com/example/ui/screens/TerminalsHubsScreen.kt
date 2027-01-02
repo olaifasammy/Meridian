@@ -58,6 +58,7 @@ import com.example.game.DotAndRoadsideSystem
 import com.example.game.DynamicWeatherSystem
 import com.example.game.Hub
 import com.example.game.MeridianUiState
+import com.example.game.TransportMode
 import com.example.game.UnitStatus
 import com.example.game.WorldCatalog
 import com.example.game.dynamicCityFuelPrice
@@ -126,9 +127,16 @@ fun OwnedTerminalsHubsScreen(
     onOpenBuyHubs: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val accent = MaritimeCyan
-    val ownedHubs = remember(uiState.unlockedHubCodes) {
-        WorldCatalog.hubs.filter { it.code in uiState.unlockedHubCodes }
+    val activeDiv = uiState.activeDivision
+    val accent = activeDiv.accent
+    val ownedHubs = remember(uiState.unlockedHubCodes, activeDiv) {
+        WorldCatalog.hubs.filter {
+            it.code in uiState.unlockedHubCodes && when (activeDiv) {
+                TransportMode.ROAD -> true
+                TransportMode.SEA -> it.supportsSea
+                TransportMode.AIR -> it.supportsAir
+            }
+        }
     }
     var activeHubCode by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf(OwnedHubFilter.ALL) }
@@ -155,8 +163,8 @@ fun OwnedTerminalsHubsScreen(
                 onBack = { activeHubCode = null },
             )
         } else {
-            val totalParked = remember(uiState.fleet, uiState.unlockedHubCodes) {
-                uiState.fleet.count {
+            val totalParked = remember(uiState.divisionFleet, uiState.unlockedHubCodes) {
+                uiState.divisionFleet.count {
                     it.currentHubCode in uiState.unlockedHubCodes &&
                         it.assignment == null &&
                         it.status != UnitStatus.EN_ROUTE &&
@@ -175,10 +183,10 @@ fun OwnedTerminalsHubsScreen(
                 }.average().toInt()
             }
 
-            val filteredHubs = remember(ownedHubs, filter, uiState.fleet, uiState.hubFuelStorageLiters, uiState.hubChargingStations) {
+            val filteredHubs = remember(ownedHubs, filter, uiState.divisionFleet, uiState.hubFuelStorageLiters, uiState.hubChargingStations) {
                 ownedHubs.filter { hub ->
                     val fuelPct = ((uiState.hubFuelStoredOf(hub.code) / uiState.hubFuelCapacityOf(hub.code).coerceAtLeast(1.0)) * 100.0).toInt()
-                    val parked = uiState.fleet.count {
+                    val parked = uiState.divisionFleet.count {
                         it.currentHubCode == hub.code &&
                             it.assignment == null &&
                             it.status != UnitStatus.EN_ROUTE &&
@@ -187,7 +195,7 @@ fun OwnedTerminalsHubsScreen(
                     when (filter) {
                         OwnedHubFilter.ALL -> true
                         OwnedHubFilter.FUEL_LOW -> fuelPct < 35
-                        OwnedHubFilter.EV_ONLINE -> uiState.hasChargingStation(hub.code)
+                        OwnedHubFilter.EV_ONLINE -> activeDiv == TransportMode.ROAD && uiState.hasChargingStation(hub.code)
                         OwnedHubFilter.HAS_PARKED -> parked > 0
                     }
                 }
@@ -198,32 +206,43 @@ fun OwnedTerminalsHubsScreen(
                     .fillMaxSize()
                     .gameCockpitBackground(accent),
             ) {
+                val stagedNoun = when (activeDiv) {
+                    TransportMode.ROAD -> "RIGS"
+                    TransportMode.SEA -> "VESSELS"
+                    TransportMode.AIR -> "AIRCRAFT"
+                }
                 HqSubHeader(
                     title = "Terminal Network",
-                    subtitle = "${ownedHubs.size} BASES ACTIVE • $totalParked RIGS STAGED",
+                    subtitle = "${ownedHubs.size} BASES ACTIVE • $totalParked $stagedNoun STAGED",
                     accent = accent,
                     onBack = onBack,
-                    trailingBadge = {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(SignalEmerald.copy(alpha = 0.16f))
-                                .border(1.dp, SignalEmerald.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = "$evOnlineCount EV BAY",
-                                style = MonoSmall.copy(color = SignalEmerald, fontWeight = FontWeight.ExtraBold, fontSize = 8.5.sp),
-                            )
+                    trailingBadge = if (activeDiv == TransportMode.ROAD) {
+                        {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(SignalEmerald.copy(alpha = 0.16f))
+                                    .border(1.dp, SignalEmerald.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = "$evOnlineCount EV BAY",
+                                    style = MonoSmall.copy(color = SignalEmerald, fontWeight = FontWeight.ExtraBold, fontSize = 8.5.sp),
+                                )
+                            }
                         }
-                    },
+                    } else null,
                 )
 
                 GameHeroSceneBanner(
-                    imageRes = R.drawable.img_terminal_hub_1798665311660,
-                    eyebrow = "MERIDIAN DISPATCH BASES",
-                    title = "${ownedHubs.size} Freight Terminals",
-                    subtitle = "AVG SILO $avgFuelPct% • ${uiState.openedRoutes.size} CORRIDORS • $totalParked UNITS ON PAD",
+                    imageRes = when (activeDiv) {
+                        TransportMode.ROAD -> R.drawable.img_terminal_hub_1798665311660
+                        TransportMode.SEA -> R.drawable.img_fleet_ship
+                        TransportMode.AIR -> R.drawable.img_fleet_plane
+                    },
+                    eyebrow = "${activeDiv.shortLabel.uppercase(java.util.Locale.US)} DISPATCH BASES",
+                    title = "${ownedHubs.size} ${activeDiv.shortLabel} Terminals",
+                    subtitle = "AVG SILO $avgFuelPct% • ${uiState.divisionOpenedRoutes.size} CORRIDORS • $totalParked STAGED",
                     accent = accent,
                     height = 132.dp,
                     trailing = {
@@ -237,11 +256,15 @@ fun OwnedTerminalsHubsScreen(
                     },
                 )
 
+                val visibleFilters = remember(activeDiv) {
+                    OwnedHubFilter.entries.filter { activeDiv == TransportMode.ROAD || it != OwnedHubFilter.EV_ONLINE }
+                }
+                val activeFilter = if (filter in visibleFilters) filter else OwnedHubFilter.ALL
                 GameSegmentBar(
-                    labels = OwnedHubFilter.entries.map { it.label },
-                    selectedIndex = filter.ordinal,
+                    labels = visibleFilters.map { it.label },
+                    selectedIndex = visibleFilters.indexOf(activeFilter).coerceAtLeast(0),
                     accent = accent,
-                    onSelect = { filter = OwnedHubFilter.entries[it] },
+                    onSelect = { filter = visibleFilters[it] },
                 )
 
                 Column(
@@ -249,7 +272,7 @@ fun OwnedTerminalsHubsScreen(
                         .weight(1f)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    GameTelemetryBand(background = Color(0xFF070F1E)) {
+                    GameTelemetryBand(background = Color(0xFF12161D)) {
                         GameActionButton(
                             text = "Expand Network — Buy Hubs & Routes",
                             sublabel = "${WorldCatalog.hubs.size - ownedHubs.size} terminals available worldwide",
@@ -281,7 +304,7 @@ fun OwnedTerminalsHubsScreen(
                     } else {
                         filteredHubs.forEachIndexed { idx, hub ->
                             val lvl = uiState.hubLevelOf(hub.code)
-                            val parked = uiState.fleet.count {
+                            val parked = uiState.divisionFleet.count {
                                 it.currentHubCode == hub.code &&
                                     it.assignment == null &&
                                     it.status != UnitStatus.EN_ROUTE &&
@@ -295,12 +318,13 @@ fun OwnedTerminalsHubsScreen(
                                 fuelPct < 55 -> HighwayAmber
                                 else -> SignalEmerald
                             }
-                            val hasEv = uiState.hasChargingStation(hub.code)
+                            val hasEv = activeDiv == TransportMode.ROAD && uiState.hasChargingStation(hub.code)
                             val weather = DynamicWeatherSystem.weatherForHub(hub, uiState.gameDay, uiState.gameHourFloat, uiState.storms)
-                            val routesCount = uiState.openedRoutes.count { it.originCode == hub.code || it.destCode == hub.code }
+                            val routesCount = uiState.divisionOpenedRoutes.count { it.originCode == hub.code || it.destCode == hub.code }
 
                             TerminalBayFacilityRow(
                                 hub = hub,
+                                activeMode = activeDiv,
                                 level = lvl,
                                 parkedCount = parked,
                                 fuelPct = fuelPct,
@@ -325,6 +349,7 @@ fun OwnedTerminalsHubsScreen(
 @Composable
 private fun TerminalBayFacilityRow(
     hub: Hub,
+    activeMode: TransportMode,
     level: Int,
     parkedCount: Int,
     fuelPct: Int,
@@ -339,7 +364,7 @@ private fun TerminalBayFacilityRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (oddRow) Color(0xFF081120) else Color(0xFF0B1528))
+            .background(if (oddRow) Color(0xFF141922) else Color(0xFF181D25))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("owned_hub_card_${hub.code}"),
@@ -354,7 +379,11 @@ private fun TerminalBayFacilityRow(
                 .border(1.2.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
         ) {
             MeridianAsyncImage(
-                modelRes = if (hub.supportsSea) R.drawable.img_fleet_ship else R.drawable.img_terminal_hub_1798665311660,
+                modelRes = when (activeMode) {
+                    TransportMode.ROAD -> R.drawable.img_terminal_hub_1798665311660
+                    TransportMode.SEA -> R.drawable.img_fleet_ship
+                    TransportMode.AIR -> R.drawable.img_fleet_plane
+                },
                 contentDescription = hub.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -428,10 +457,8 @@ private fun TerminalBayFacilityRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (hub.supportsRoadHubs.isNotEmpty()) HubModeTag("ROAD", HighwayAmber)
-                if (hub.supportsSea) HubModeTag("SEA", MaritimeCyan)
-                if (hub.supportsAir) HubModeTag("AIR", SignalEmerald)
-                if (hasEv) HubModeTag("EV", Color(0xFF4ADE80))
+                HubModeTag(activeMode.shortLabel, activeMode.accent)
+                if (activeMode == TransportMode.ROAD && hasEv) HubModeTag("EV", Color(0xFF4ADE80))
             }
         }
     }
@@ -481,8 +508,9 @@ private fun OwnedHubFullPage(
     val fuelStored = uiState.hubFuelStoredOf(hub.code)
     val fuelCap = uiState.hubFuelCapacityOf(hub.code)
     val weather = DynamicWeatherSystem.weatherForHub(hub, uiState.gameDay, uiState.gameHourFloat, uiState.storms)
-    val parkedUnits = uiState.fleet.filter { it.currentHubCode == hub.code }
-    val hubRoutes = uiState.openedRoutes.filter { it.originCode == hub.code || it.destCode == hub.code }
+    val activeDiv = uiState.activeDivision
+    val parkedUnits = uiState.divisionFleet.filter { it.currentHubCode == hub.code }
+    val hubRoutes = uiState.divisionOpenedRoutes.filter { it.originCode == hub.code || it.destCode == hub.code }
     val templatesById = remember { WorldCatalog.templates.associateBy { it.modelId } }
 
     Column(
@@ -512,11 +540,15 @@ private fun OwnedHubFullPage(
         )
 
         GameHeroSceneBanner(
-            imageRes = if (hub.supportsSea) R.drawable.img_fleet_ship else R.drawable.img_terminal_hub_1798665311660,
+            imageRes = when (activeDiv) {
+                TransportMode.ROAD -> R.drawable.img_terminal_hub_1798665311660
+                TransportMode.SEA -> R.drawable.img_fleet_ship
+                TransportMode.AIR -> R.drawable.img_fleet_plane
+            },
             eyebrow = "${hub.country} • ${weather.condition.label}",
             title = "${hub.code} Operations Yard",
             subtitle = "FUEL SILO ${formatCompact(fuelStored)}/${formatCompact(fuelCap)} L • ${hubRoutes.size} CORRIDORS",
-            accent = MaritimeCyan,
+            accent = activeDiv.accent,
             height = 128.dp,
             trailing = {
                 RadialArcGauge(
@@ -549,53 +581,55 @@ private fun OwnedHubFullPage(
             ) {
                 when (currentTab) {
                     HubStationTab.YARD -> {
-                        GameSectionStrip(
-                            title = "EV Megawatt Charging Bay",
-                            accent = if (hasEv) SignalEmerald else HighwayAmber,
-                            trailing = if (hasEv) "ONLINE" else "OFFLINE",
-                        )
-                        GameTelemetryBand {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                MeridianAsyncImage(
-                                    modelRes = R.drawable.part_ev_battery,
-                                    contentDescription = "EV Charging Bay",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(ShowroomAbyss)
-                                        .border(1.dp, (if (hasEv) SignalEmerald else HighwayAmber).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                                        .padding(6.dp),
-                                )
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = if (hasEv) "High-Power DC Chargers Active" else "Install 1.2 MW EV Fast Chargers",
-                                        fontFamily = SpaceGroteskFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.5.sp,
-                                        color = InkWhite,
+                        if (activeDiv == TransportMode.ROAD) {
+                            GameSectionStrip(
+                                title = "EV Megawatt Charging Bay",
+                                accent = if (hasEv) SignalEmerald else HighwayAmber,
+                                trailing = if (hasEv) "ONLINE" else "OFFLINE",
+                            )
+                            GameTelemetryBand {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    MeridianAsyncImage(
+                                        modelRes = R.drawable.part_ev_battery,
+                                        contentDescription = "EV Charging Bay",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .size(54.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(ShowroomAbyss)
+                                            .border(1.dp, (if (hasEv) SignalEmerald else HighwayAmber).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                            .padding(6.dp),
                                     )
-                                    Text(
-                                        text = if (hasEv) "Zero-fee express turnaround for all E-Trucks" else "Required for rapid turnaround & grid charging",
-                                        style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp),
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = if (hasEv) "High-Power DC Chargers Active" else "Install 1.2 MW EV Fast Chargers",
+                                            fontFamily = SpaceGroteskFont,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            color = InkWhite,
+                                        )
+                                        Text(
+                                            text = if (hasEv) "Zero-fee express turnaround for all E-Trucks" else "Required for rapid turnaround & grid charging",
+                                            style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp),
+                                        )
+                                    }
+                                }
+                                if (!hasEv) {
+                                    GameActionButton(
+                                        text = "Build EV Charging Station",
+                                        sublabel = "$${formatCompact(evBuildCost)}",
+                                        icon = Icons.Rounded.Bolt,
+                                        accent = SignalEmerald,
+                                        enabled = uiState.cash >= evBuildCost,
+                                        testTagName = "build_ev_station_${hub.code}",
+                                        onClick = { pendingSpend = PendingTerminalSpend.BuildEv(hub, evBuildCost) },
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
-                            }
-                            if (!hasEv) {
-                                GameActionButton(
-                                    text = "Build EV Charging Station",
-                                    sublabel = "$${formatCompact(evBuildCost)}",
-                                    icon = Icons.Rounded.Bolt,
-                                    accent = SignalEmerald,
-                                    enabled = uiState.cash >= evBuildCost,
-                                    testTagName = "build_ev_station_${hub.code}",
-                                    onClick = { pendingSpend = PendingTerminalSpend.BuildEv(hub, evBuildCost) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
                             }
                         }
 
@@ -604,7 +638,7 @@ private fun OwnedHubFullPage(
                             accent = HighwayAmber,
                             trailing = "LEVEL $lvl / 5",
                         )
-                        GameTelemetryBand(background = Color(0xFF081120)) {
+                        GameTelemetryBand(background = Color(0xFF141922)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -672,13 +706,13 @@ private fun OwnedHubFullPage(
                                     UnitStatus.DELAYED -> HighwayAmber
                                     UnitStatus.BROKEN_DOWN -> CriticalCoral
                                     UnitStatus.MAINTENANCE -> MaritimeCyan
-                                    UnitStatus.RESTING -> Color(0xFFB388FF)
+                                    UnitStatus.RESTING -> MaritimeCyan
                                     UnitStatus.IDLE -> InkSecondary
                                 }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(Color(0xFF0A1426))
+                                        .background(Color(0xFF141922))
                                         .clickable { onOpenUnitDetails(u.id) }
                                         .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -790,7 +824,7 @@ private fun OwnedHubFullPage(
                     HubStationTab.CREW -> {
                         GameSectionStrip(
                             title = "Stationed Crew & HOS Readiness",
-                            accent = Color(0xFFB388FF),
+                            accent = MaritimeCyan,
                             trailing = "${parkedUnits.size} DRIVERS",
                         )
                         if (parkedUnits.isEmpty()) {
@@ -798,7 +832,7 @@ private fun OwnedHubFullPage(
                                 icon = Icons.Rounded.Person,
                                 title = "No Stationed Crew",
                                 body = "Assign units to ${hub.name} to view driver fatigue & HOS telemetry.",
-                                accent = Color(0xFFB388FF),
+                                accent = MaritimeCyan,
                             )
                         } else {
                             parkedUnits.forEach { u ->
@@ -812,7 +846,7 @@ private fun OwnedHubFullPage(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(Color(0xFF0A1426))
+                                        .background(Color(0xFF181D25))
                                         .clickable {
                                             if (driverProfile != null) onInspectDriver(driverProfile.id)
                                             else onOpenUnitDetails(u.id)
@@ -889,7 +923,7 @@ private fun OwnedHubFullPage(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(Color(0xFF0A1426))
+                                        .background(Color(0xFF141922))
                                         .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),

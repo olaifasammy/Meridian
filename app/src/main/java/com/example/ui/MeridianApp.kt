@@ -404,6 +404,26 @@ fun MeridianApp(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             viewModel.repayLoan(amt)
                         },
+                        onOpenBankLoan = { bankId, amt, term ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.openBankLoan(bankId, amt, term)
+                        },
+                        onRepayLoanFacility = { loanId, amt ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.repayLoanFacility(loanId, amt)
+                        },
+                        onToggleLoanAutoPay = { loanId ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleLoanAutoPay(loanId)
+                        },
+                        onDepositSavings = { amt ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.depositToSavings(amt)
+                        },
+                        onWithdrawSavings = { amt ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.withdrawFromSavings(amt)
+                        },
                         onRegisterVehicle = { unitId, plate ->
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             viewModel.registerVehicleGov(unitId, plate)
@@ -744,7 +764,7 @@ private fun MeridianBottomBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xF8070B13)),
+            .background(Color(0xFA141922)),
     ) {
         HorizontalDivider(
             color = HairlineBorder.copy(alpha = 0.85f),

@@ -237,7 +237,7 @@ fun CompanyProfileScreen(
                         modifier = Modifier
                             .size(74.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF0A1426))
+                            .background(Color(0xFF141922))
                             .border(3.dp, currentLogo.accent, CircleShape)
                             .padding(3.dp),
                         contentAlignment = Alignment.Center,
@@ -423,7 +423,7 @@ fun CompanyProfileScreen(
                                         modifier = Modifier
                                             .size(48.dp)
                                             .clip(CircleShape)
-                                            .background(Color(0xFF060C18))
+                                            .background(Color(0xFF11151C))
                                             .border(
                                                 width = if (selected) 2.dp else 1.dp,
                                                 color = if (selected) preset.accent else StrongBorder.copy(alpha = 0.55f),
@@ -568,7 +568,7 @@ fun CompanyProfileScreen(
             )
 
             Text(
-                text = "Choose which division you are actively commanding. Cash treasury stays unified across Road, Sea, and Air.",
+                text = "Select your active division. All depot, dispatch, hub, route, and finance views show only this division.",
                 style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             )
@@ -633,7 +633,7 @@ fun CompanyProfileScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 InlineEmpireStat("NET WORTH", "$${formatCompact(uiState.netWorth)}", SignalEmerald)
-                InlineEmpireStat("FLEET", "${uiState.fleet.size}", InkWhite)
+                InlineEmpireStat("FLEET", "${uiState.divisionFleet.size}", InkWhite)
                 InlineEmpireStat("HUBS", "${uiState.unlockedHubCodes.size}", MaritimeCyan)
                 InlineEmpireStat("SLA", "${uiState.onTimeRatePct}%", HighwayAmber)
             }
@@ -646,22 +646,22 @@ fun CompanyProfileScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                InlineEmpireStat("DELIVERIES", "${uiState.totalDeliveries}", InkWhite)
-                InlineEmpireStat("LIVE NOW", "${uiState.activeUnitsCount}", activeDiv.accent)
-                InlineEmpireStat("PROFIT", "$${formatCompact(uiState.netOperatingProfit)}", if (uiState.netOperatingProfit >= 0) SignalEmerald else CriticalCoral)
+                InlineEmpireStat("DELIVERIES", "${uiState.divisionDeliveries}", InkWhite)
+                InlineEmpireStat("LIVE NOW", "${uiState.divisionActiveCount}", activeDiv.accent)
+                InlineEmpireStat("PROFIT", "$${formatCompact(uiState.divisionLifetimeProfit)}", if (uiState.divisionLifetimeProfit >= 0) SignalEmerald else CriticalCoral)
                 InlineEmpireStat("DEBT", "$${formatCompact(uiState.loanDebt)}", if (uiState.loanDebt > 0) CriticalCoral else InkMuted)
             }
 
             Spacer(Modifier.height(10.dp))
 
-            // DIVISION PERFORMANCE LEDGER
+            // ACTIVE DIVISION PERFORMANCE LEDGER
             GameSectionStrip(
-                title = "Division Operations",
+                title = "Active Division",
                 accent = activeDiv.accent,
-                trailing = "UNIFIED CASH",
+                trailing = "${activeDiv.shortLabel} ONLY",
             )
 
-            TransportMode.entries.forEach { mode ->
+            listOf(activeDiv).forEach { mode ->
                 val units = uiState.fleet.filter { it.mode == mode }
                 val live = units.count { it.status == UnitStatus.EN_ROUTE || it.status == UnitStatus.DELAYED }
                 val profit = units.sumOf { it.lifetimeProfit }
@@ -791,7 +791,7 @@ fun CompanyProfileScreen(
                 AudioChannelChip(
                     label = "FX",
                     enabled = uiState.soundEnabled && uiState.sfxEnabled,
-                    accent = Color(0xFFB388FF),
+                    accent = MaritimeCyan,
                     onClick = onToggleSfx,
                     testTagName = "profile_sfx_toggle",
                     modifier = Modifier.weight(1f),
@@ -1010,7 +1010,7 @@ fun CompanyProfileScreen(
                         countLabel = "${mediaSummary.partsCount} MODULES",
                         subtitle = "Engines, Axles, Cabs, Tanks, Tires",
                         imageRes = R.drawable.img_parts_powertrain_studio_1798679022006,
-                        accent = Color(0xFFB388FF),
+                        accent = MaritimeCyan,
                     )
                 }
                 item(key = "media_drivers") {
@@ -1288,7 +1288,7 @@ private fun DivisionCommandTile(
         targetValue = if (active) lerp(accent, Color.Black, 0.16f) else Color(0xFF0E1728),
         label = "div_bot_${mode.name}",
     )
-    val lip = if (active) lerp(accent, Color.Black, 0.48f) else Color(0xFF060A12)
+    val lip = if (active) lerp(accent, Color.Black, 0.48f) else Color(0xFF11151C)
     val shape = RoundedCornerShape(14.dp)
     val interaction = remember { MutableInteractionSource() }
 

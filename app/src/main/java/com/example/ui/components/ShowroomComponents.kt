@@ -73,12 +73,12 @@ import com.example.ui.theme.SignalEmerald
 import com.example.ui.theme.SpaceGroteskFont
 import java.util.Locale
 
-// Obsidian Atelier showroom surface tokens
-val ShowroomAbyss = Color(0xFF05080E)
-val ShowroomSurface = Color(0xFF0B111C)
-val ShowroomElevated = Color(0xFF111927)
-val ShowroomHairline = Color(0x1EFFFFFF)
-val ShowroomHairlineStrong = Color(0x34FFFFFF)
+// Executive graphite showroom surface tokens
+val ShowroomAbyss = Color(0xFF12161D)
+val ShowroomSurface = Color(0xFF181D25)
+val ShowroomElevated = Color(0xFF202733)
+val ShowroomHairline = Color(0xFF2A3240)
+val ShowroomHairlineStrong = Color(0xFF3B4659)
 
 @Immutable
 data class ShowroomSpecItem(
@@ -111,7 +111,7 @@ fun ShowroomSpotlightBackdrop(
             brush = Brush.verticalGradient(
                 0.0f to Color(0xFF04070D),
                 0.45f to Color(0xFF0A111F),
-                0.78f to Color(0xFF101B2E),
+                0.78f to Color(0xFF1F2631),
                 0.80f to Color(0xFF070C15),
                 1.0f to ShowroomAbyss,
             ),
@@ -191,7 +191,7 @@ fun ShowroomModeToggle(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(100.dp))
-            .background(Color(0xD80A111D))
+            .background(Color(0xE0141922))
             .border(1.dp, ShowroomHairlineStrong, RoundedCornerShape(100.dp))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -284,7 +284,7 @@ fun ShowroomCashBadge(
         horizontalAlignment = Alignment.End,
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xD80A111D))
+            .background(Color(0xE0141922))
             .border(1.dp, ShowroomHairlineStrong, RoundedCornerShape(10.dp))
             .padding(horizontal = 9.dp, vertical = 4.5.dp),
     ) {
@@ -514,7 +514,7 @@ fun ShowroomPartCard(
     onClick: () -> Unit,
 ) {
     val borderColor = if (selected) accent else ShowroomHairline
-    val bgColor = if (selected) Color(0xFF131F32) else ShowroomElevated
+    val bgColor = if (selected) Color(0xFF1F2631) else ShowroomElevated
     val hasVisualWell = thumbnailRes != null || paintSwatch != null
 
     Surface(
@@ -537,7 +537,7 @@ fun ShowroomPartCard(
                     .background(
                         Brush.verticalGradient(
                             if (thumbnailRes != null) {
-                                listOf(Color(0xFF0A111D), Color(0xFF152236))
+                                listOf(Color(0xFF141922), Color(0xFF152236))
                             } else if (paintSwatch != null) {
                                 listOf(Color(0xFF0B1320), paintSwatch.copy(alpha = 0.24f))
                             } else {
@@ -580,7 +580,7 @@ fun ShowroomPartCard(
                                     0.0f to paintSwatch.copy(alpha = 0.72f),
                                     0.35f to Color.White.copy(alpha = 0.55f),
                                     0.55f to paintSwatch,
-                                    1.0f to Color(0xFF060A12).copy(alpha = 0.85f),
+                                    1.0f to Color(0xFF11151C).copy(alpha = 0.85f),
                                 ),
                             )
                             .border(
@@ -748,7 +748,7 @@ fun ShowroomPurchaseDock(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF0C1320), Color(0xFF05080E)),
+                    listOf(Color(0xFF181D25), Color(0xFF0F1319)),
                 ),
             )
             .navigationBarsPadding(),
@@ -770,7 +770,7 @@ fun ShowroomPurchaseDock(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF101929))
+                        .background(Color(0xFF1F2631))
                         .border(1.dp, ShowroomHairlineStrong, RoundedCornerShape(8.dp))
                         .clickable { hubMenuOpen = true }
                         .padding(horizontal = 9.dp, vertical = 5.dp)
@@ -812,7 +812,7 @@ fun ShowroomPurchaseDock(
                     expanded = hubMenuOpen,
                     onDismissRequest = { hubMenuOpen = false },
                     modifier = Modifier
-                        .background(Color(0xFF0E1624))
+                        .background(Color(0xFF181D25))
                         .border(1.dp, ShowroomHairlineStrong, RoundedCornerShape(8.dp)),
                 ) {
                     ownedHubs.forEach { hub ->
@@ -957,7 +957,7 @@ fun ShowroomPurchaseDock(
                 onClick = onSecondaryClick,
                 enabled = secondaryEnabled,
                 shape = RoundedCornerShape(12.dp),
-                color = if (secondaryEnabled) Color(0xFF101929) else Color(0xFF0C111B),
+                color = if (secondaryEnabled) Color(0xFF1F2631) else Color(0xFF0C111B),
                 border = BorderStroke(
                     1.dp,
                     if (secondaryEnabled) MaritimeCyan.copy(alpha = 0.65f) else ShowroomHairline,
@@ -1170,7 +1170,7 @@ fun StudioSubSectionPills(
         labels.forEachIndexed { idx, label ->
             val selected = idx == selectedIdx
             val pillBg by animateColorAsState(
-                targetValue = if (selected) accent.copy(alpha = 0.18f) else Color(0xFF0E1624),
+                targetValue = if (selected) accent.copy(alpha = 0.18f) else Color(0xFF181D25),
                 animationSpec = tween(160),
                 label = "subpill_bg_$idx",
             )

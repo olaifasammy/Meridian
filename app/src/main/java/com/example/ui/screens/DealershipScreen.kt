@@ -304,7 +304,7 @@ fun DealershipScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF060B14)),
+                .background(Color(0xFF11151C)),
         ) {
             ShowroomTopBar(
                 division = division,
@@ -382,7 +382,7 @@ fun DealershipScreen(
                 Surface(
                     onClick = { showRigBay = !showRigBay },
                     shape = RoundedCornerShape(100.dp),
-                    color = Color(0xD80A111D),
+                    color = Color(0xE0141922),
                     border = BorderStroke(1.dp, if (showRigBay) MaritimeCyan.copy(alpha = 0.65f) else ShowroomHairlineStrong),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -461,7 +461,7 @@ fun DealershipScreen(
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF0A111D), Color(0xFF070C14)),
+                        listOf(Color(0xFF141922), Color(0xFF070C14)),
                     ),
                 )
                 .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -568,7 +568,7 @@ fun DealershipScreen(
                                     activeConfigTab = DealerConfigTab.PAINT_ID
                                 },
                                 shape = RoundedCornerShape(100.dp),
-                                color = Color(0xFF121D30),
+                                color = Color(0xFF181D25),
                                 border = BorderStroke(1.dp, liveryColor.copy(alpha = 0.72f)),
                                 modifier = Modifier.minimumInteractiveComponentSize(),
                             ) {
@@ -663,7 +663,7 @@ fun DealershipScreen(
                     val active = seg == selectedSegment
                     val count = segmentCounts[seg] ?: 0
                     val segBg by animateColorAsState(
-                        targetValue = if (active) seg.accent.copy(alpha = 0.20f) else Color(0xFF0C1320),
+                        targetValue = if (active) seg.accent.copy(alpha = 0.20f) else Color(0xFF181D25),
                         animationSpec = tween(160),
                         label = "seg_bg_${seg.name}",
                     )
@@ -1533,7 +1533,7 @@ fun GamePartTile(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) Color(0xFF131F32) else ShowroomElevated,
+        color = if (selected) Color(0xFF1F2631) else ShowroomElevated,
         border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) accent else HairlineBorder),
         modifier = Modifier
             .width(188.dp)
@@ -1579,7 +1579,7 @@ fun GamePartTile(
                                 0.0f to paintSwatch.copy(alpha = 0.78f),
                                 0.32f to Color.White.copy(alpha = 0.52f),
                                 0.60f to paintSwatch,
-                                1.0f to Color(0xFF060A12),
+                                1.0f to Color(0xFF11151C),
                             ),
                         )
                         .border(1.5.dp, Color.White.copy(alpha = if (selected) 0.9f else 0.32f), CircleShape),

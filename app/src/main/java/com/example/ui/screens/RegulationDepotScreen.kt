@@ -297,7 +297,7 @@ fun RegulationDepotScreen(
                             accent = accent,
                             trailing = "$permitCount/${permits.size} SEALED",
                         )
-                        GameTelemetryBand(background = Color(0xFF081120)) {
+                        GameTelemetryBand(background = Color(0xFF141922)) {
                             permits.chunked(2).forEach { pair ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -408,7 +408,7 @@ fun RegulationDepotScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFF07101E))
+                                    .background(Color(0xFF12161D))
                                     .padding(horizontal = 14.dp, vertical = 9.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
@@ -483,7 +483,7 @@ fun RegulationDepotScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(if (idx % 2 == 1) Color(0xFF081120) else Color(0xFF0B1528))
+                                        .background(if (idx % 2 == 1) Color(0xFF141922) else Color(0xFF181D25))
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
@@ -612,7 +612,7 @@ fun RegulationDepotScreen(
         val feeLabel = if (unit.isGovRegistered) "$150" else "$450"
         AlertDialog(
             onDismissRequest = { plateDialogUnit = null },
-            containerColor = Color(0xFF0E182A),
+            containerColor = Color(0xFF181D25),
             title = {
                 Text(
                     if (unit.isGovRegistered) "Reissue Plate — ${unit.callsign}" else "Stamp Plate — ${unit.callsign}",

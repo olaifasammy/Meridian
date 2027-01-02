@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.random.Random
+import java.util.Locale
 
 class MeridianViewModel(application: Application) : AndroidViewModel(application) {
     private val saveStore = GameSaveStore(application.applicationContext)
@@ -22,6 +23,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     private var lastSavedHourBucket = -1
     private var unitCounter = 102
     private var trailerCounter = 201
+    private var ledgerIdCounter = 1L
+    private var loanIdCounter = 1L
     private var elapsedSimWallSec = 0.0
 
     private val _uiState = MutableStateFlow(buildInitialState())
@@ -56,6 +59,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             ),
         )
         unitCounter = 101 + base.fleet.size
+        ledgerIdCounter = (base.ledger.maxOfOrNull { it.id } ?: 0L) + 1L
+        loanIdCounter = base.loans.size.toLong() + 1L
         val (reconciledFleet, reconciledDrivers) = DriverSystem.reconcileFleetDrivers(base.fleet, base.drivers)
         val initialHirePool = base.hirePool.ifEmpty {
             DriverSystem.generateHirePool(seed = base.gameDay * 7 + reconciledFleet.size, day = base.gameDay)
@@ -182,14 +187,122 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val newEvents = s.events.toMutableList()
             val newPopups = prevPopups.toMutableList()
 
+            var ledger = s.ledger
+            var loans = s.loans
+            var savingsBal = s.savingsBalance
+            var savingsIntEarned = s.savingsInterestEarned
+            var loanDebt = if (loans.isNotEmpty()) loans.sumOf { it.remainingBalance } else s.loanDebt
+
             val hourCrossed = hourFloat.toInt() != s.gameHourFloat.toInt()
+            if (hourCrossed) {
+                // Keep ledger id strictly monotonic across ticks
+            }
             if (hourFloat >= 24.0) {
                 hourFloat -= 24.0
                 day += 1
-                if (s.loanDebt > 0.0) {
+
+                // High-yield savings interest accrued daily
+                if (savingsBal > 1.0) {
+                    val earned = (savingsBal * (BankCatalog.SAVINGS_DAILY_YIELD_PCT / 100.0)).roundToInt().toDouble()
+                    if (earned > 0.0) {
+                        savingsBal += earned
+                        savingsIntEarned += earned
+                        ledger = FinanceSystem.appendTransaction(
+                            existing = ledger,
+                            id = ledgerIdCounter++,
+                            day = day,
+                            hour = 0,
+                            category = FinanceTxnCategory.INTEREST_EARNED,
+                            title = "Savings Daily Yield",
+                            detail = "${String.format(Locale.US, "%.2f", BankCatalog.SAVINGS_DAILY_YIELD_PCT)}% daily reserve yield",
+                            amount = earned,
+                            balanceAfter = cash,
+                        )
+                    }
+                }
+
+                // Process individual bank loan facilities (interest + optional auto-pay principal)
+                if (loans.isNotEmpty()) {
+                    var totalInterestCharged = 0.0
+                    var totalPrincipalPaid = 0.0
+                    val updatedLoans = mutableListOf<LoanFacility>()
+                    for (ln in loans) {
+                        val interest = (ln.remainingBalance * (ln.dailyRatePct / 100.0)).roundToInt().toDouble()
+                        cash -= interest
+                        intExp += interest
+                        totalInterestCharged += interest
+
+                        var nextBal = ln.remainingBalance
+                        val nextDays = (ln.daysRemaining - 1).coerceAtLeast(0)
+                        if (ln.autoPayEnabled && cash > 0.0) {
+                            val scheduledPrincipal = (ln.originalPrincipal / ln.termDays.coerceAtLeast(1))
+                                .roundToInt().toDouble()
+                                .coerceAtMost(nextBal)
+                                .coerceAtMost(cash)
+                            if (scheduledPrincipal > 0.0) {
+                                cash -= scheduledPrincipal
+                                nextBal = (nextBal - scheduledPrincipal).coerceAtLeast(0.0)
+                                totalPrincipalPaid += scheduledPrincipal
+                            }
+                        }
+                        if (nextBal > 1.0) {
+                            updatedLoans.add(ln.copy(remainingBalance = nextBal, daysRemaining = nextDays.coerceAtLeast(1)))
+                        }
+                    }
+                    loans = updatedLoans
+                    loanDebt = loans.sumOf { it.remainingBalance }
+                    if (totalInterestCharged > 0.0) {
+                        ledger = FinanceSystem.appendTransaction(
+                            existing = ledger,
+                            id = ledgerIdCounter++,
+                            day = day,
+                            hour = 0,
+                            category = FinanceTxnCategory.INTEREST_PAID,
+                            title = "Bank Loan Interest",
+                            detail = "Daily interest across ${s.loans.size} facility(ies)",
+                            amount = -totalInterestCharged,
+                            balanceAfter = cash,
+                        )
+                        newEvents.add(
+                            0,
+                            GameEvent(
+                                id = eventIdCounter++,
+                                day = day,
+                                hour = 0,
+                                title = "Loan Interest Charged",
+                                detail = "-$${formatCompact(totalInterestCharged)} daily banking fee.",
+                                severity = EventSeverity.WARNING,
+                            ),
+                        )
+                    }
+                    if (totalPrincipalPaid > 0.0) {
+                        ledger = FinanceSystem.appendTransaction(
+                            existing = ledger,
+                            id = ledgerIdCounter++,
+                            day = day,
+                            hour = 0,
+                            category = FinanceTxnCategory.LOAN_REPAY,
+                            title = "Auto-Pay Principal",
+                            detail = "Scheduled daily principal installment",
+                            amount = -totalPrincipalPaid,
+                            balanceAfter = cash,
+                        )
+                    }
+                } else if (s.loanDebt > 0.0) {
                     val interest = (s.loanDebt * 0.015).roundToInt().toDouble()
                     cash -= interest
                     intExp += interest
+                    ledger = FinanceSystem.appendTransaction(
+                        existing = ledger,
+                        id = ledgerIdCounter++,
+                        day = day,
+                        hour = 0,
+                        category = FinanceTxnCategory.INTEREST_PAID,
+                        title = "Credit Line Interest",
+                        detail = "1.5% daily interest fee",
+                        amount = -interest,
+                        balanceAfter = cash,
+                    )
                     newEvents.add(
                         0,
                         GameEvent(
@@ -552,6 +665,18 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                             val addedCo2 = (asg.payloadTons * asg.totalDistanceKm * unit.mode.co2KgPerTonKm) / 1000.0
                             cash += payoutTotal
                             rev += payoutTotal
+                            ledger = FinanceSystem.appendTransaction(
+                                existing = ledger,
+                                id = ledgerIdCounter++,
+                                day = day,
+                                hour = hourFloat.toInt(),
+                                category = FinanceTxnCategory.REVENUE,
+                                title = "${unit.callsign} Delivery",
+                                detail = "${asg.originCode} → ${asg.destCode}${if (onTime) " • On-time" else " • Late"}",
+                                amount = payoutTotal,
+                                balanceAfter = cash,
+                                mode = unit.mode,
+                            )
                             co2 += addedCo2
                             deliveries += 1
                             if (onTime) {
@@ -717,12 +842,13 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     if (nextExp <= 0.0) null else c.copy(expiresInHours = nextExp)
                 }
                 .toMutableList()
-            // Keep a rich board of live contracts for Road & Sea (and background Air pool)
-            TransportMode.entries.forEach { mode ->
+            // Refresh expiring contracts for active division & any mode with owned fleet units
+            val activeModes = ownedModes + s.activeDivision
+            activeModes.forEach { mode ->
                 val minTarget = when (mode) {
                     TransportMode.ROAD -> 10
                     TransportMode.SEA -> 8
-                    TransportMode.AIR -> 3
+                    TransportMode.AIR -> 4
                 }
                 while (refreshedContracts.count { it.mode == mode } < minTarget) {
                     refreshedContracts.add(
@@ -811,6 +937,11 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 gameHourFloat = hourFloat,
                 cash = cash,
                 gold = gold,
+                loanDebt = loanDebt,
+                loans = loans,
+                savingsBalance = savingsBal,
+                savingsInterestEarned = savingsIntEarned,
+                ledger = ledger,
                 dieselPrice = diesel,
                 jetFuelPrice = jetFuel,
                 dieselHistory = dieselHist,
@@ -1291,7 +1422,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             } else {
                 it.activeTab
             }
-            it.copy(
+            val updated = it.copy(
                 activeDivision = mode,
                 activeTab = safeTab,
                 selectedUnitId = null,
@@ -1299,6 +1430,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 selectedContractForDispatch = null,
                 selectedManufacturerId = null,
             )
+            saveStore.save(updated)
+            updated
         }
     }
 
@@ -1464,10 +1597,23 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             } else {
                 "Tank low! Drew ${drawnFromTank.toInt()}L from $originCode, topped up on market"
             }
+            val nextCash = s.cash - upfrontCost
             val updated = s.copy(
-                cash = s.cash - upfrontCost,
+                cash = nextCash,
                 totalFuelExpense = s.totalFuelExpense + fuelCost,
                 totalMaintenanceExpense = s.totalMaintenanceExpense + handling,
+                ledger = FinanceSystem.appendTransaction(
+                    existing = s.ledger,
+                    id = ledgerIdCounter++,
+                    day = s.gameDay,
+                    hour = s.gameHourFloat.toInt(),
+                    category = FinanceTxnCategory.FUEL,
+                    title = "${unit.callsign} Dispatch Fuel & Fees",
+                    detail = "${contract.originCode} → ${contract.destCode}",
+                    amount = -upfrontCost,
+                    balanceAfter = nextCash,
+                    mode = unit.mode,
+                ),
                 hubFuelStorageLiters = updatedHubFuel,
                 fleet = updatedFleet,
                 contracts = s.contracts.filterNot { it.id == contract.id },
@@ -1757,8 +1903,21 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     d.copy(assignedUnitId = null)
                 } else d
             }
+            val nextCash = s.cash + salePrice
             val next = s.copy(
-                cash = s.cash + salePrice,
+                cash = nextCash,
+                ledger = FinanceSystem.appendTransaction(
+                    existing = s.ledger,
+                    id = ledgerIdCounter++,
+                    day = s.gameDay,
+                    hour = s.gameHourFloat.toInt(),
+                    category = FinanceTxnCategory.FLEET_SALE,
+                    title = "Sold ${unit.callsign}",
+                    detail = unit.modelName,
+                    amount = salePrice,
+                    balanceAfter = nextCash,
+                    mode = unit.mode,
+                ),
                 fleet = s.fleet.filterNot { it.id == unitId },
                 trailers = updatedTrailers,
                 drivers = updatedDrivers,
@@ -1822,9 +1981,39 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 openedRoutes = s.openedRoutes,
                 ownedEquipment = ownedEq,
             )
+            val nextLoans = if (financeHalf && financedAmount > 0.0) {
+                val offer = BankCatalog.offerById("continental_trust")
+                s.loans + LoanFacility(
+                    id = "ln_trl_${loanIdCounter++}",
+                    bankId = offer.id,
+                    bankName = offer.name,
+                    originalPrincipal = financedAmount,
+                    remainingBalance = financedAmount,
+                    dailyRatePct = offer.dailyRatePct,
+                    originationDay = s.gameDay,
+                    termDays = 14,
+                    daysRemaining = 14,
+                    autoPayEnabled = true,
+                )
+            } else s.loans
+            val nextCash = s.cash - downPayment
             val updated = s.copy(
-                cash = s.cash - downPayment,
-                loanDebt = s.loanDebt + financedAmount,
+                cash = nextCash,
+                loans = nextLoans,
+                loanDebt = nextLoans.sumOf { it.remainingBalance },
+                totalCapexExpense = s.totalCapexExpense + totalPrice,
+                ledger = FinanceSystem.appendTransaction(
+                    existing = s.ledger,
+                    id = ledgerIdCounter++,
+                    day = s.gameDay,
+                    hour = s.gameHourFloat.toInt(),
+                    category = FinanceTxnCategory.FLEET_PURCHASE,
+                    title = "Trailer ${newTrailer.code}",
+                    detail = "${equipmentType.shortLabel} at $safeHubCode",
+                    amount = -downPayment,
+                    balanceAfter = nextCash,
+                    mode = TransportMode.ROAD,
+                ),
                 trailers = s.trailers + newTrailer,
                 contracts = listOf(freshContract) + s.contracts,
                 events = (listOf(
@@ -2310,9 +2499,39 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             } else {
                 "Delivered ${newUnit.callsign} [$rigTag] to $hubLabel ($${formatCompact(totalPrice)})."
             }
+            val nextLoans = if (financeHalf && financedAmount > 0.0) {
+                val offer = BankCatalog.offerById("continental_trust")
+                s.loans + LoanFacility(
+                    id = "ln_veh_${loanIdCounter++}",
+                    bankId = offer.id,
+                    bankName = offer.name,
+                    originalPrincipal = financedAmount,
+                    remainingBalance = financedAmount,
+                    dailyRatePct = offer.dailyRatePct,
+                    originationDay = s.gameDay,
+                    termDays = 14,
+                    daysRemaining = 14,
+                    autoPayEnabled = true,
+                )
+            } else s.loans
+            val nextCash = s.cash - downPayment
             val updated = s.copy(
-                cash = s.cash - downPayment,
-                loanDebt = s.loanDebt + financedAmount,
+                cash = nextCash,
+                loans = nextLoans,
+                loanDebt = nextLoans.sumOf { it.remainingBalance },
+                totalCapexExpense = s.totalCapexExpense + totalPrice,
+                ledger = FinanceSystem.appendTransaction(
+                    existing = s.ledger,
+                    id = ledgerIdCounter++,
+                    day = s.gameDay,
+                    hour = s.gameHourFloat.toInt(),
+                    category = FinanceTxnCategory.FLEET_PURCHASE,
+                    title = "Bought ${newUnit.callsign}",
+                    detail = "${template.modelName}${if (financeHalf) " (50% Financed)" else ""}",
+                    amount = -downPayment,
+                    balanceAfter = nextCash,
+                    mode = template.mode,
+                ),
                 activeDivision = template.mode,
                 fleet = newFleet,
                 trailers = nextTrailers,
@@ -2349,15 +2568,29 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
             val ownedModes = s.fleet.map { it.mode }.toSet()
             val ownedEquipment = s.fleet.map { it.resolvedEquipment }.toSet()
             val bonusContracts = listOf(
-                WorldCatalog.generateContract(contractIdCounter++, newHubs, ownedModes, s.dieselPrice, s.jetFuelPrice, TransportMode.ROAD, s.openedRoutes, ownedEquipment),
-                WorldCatalog.generateContract(contractIdCounter++, newHubs, ownedModes, s.dieselPrice, s.jetFuelPrice, TransportMode.AIR, s.openedRoutes, ownedEquipment),
+                WorldCatalog.generateContract(contractIdCounter++, newHubs, ownedModes, s.dieselPrice, s.jetFuelPrice, s.activeDivision, s.openedRoutes, ownedEquipment),
+                WorldCatalog.generateContract(contractIdCounter++, newHubs, ownedModes, s.dieselPrice, s.jetFuelPrice, s.activeDivision, s.openedRoutes, ownedEquipment),
             )
+            val nextCash = s.cash - hub.unlockCost
             val updated = s.copy(
-                cash = s.cash - hub.unlockCost,
+                cash = nextCash,
+                totalCapexExpense = s.totalCapexExpense + hub.unlockCost,
+                ledger = FinanceSystem.appendTransaction(
+                    existing = s.ledger,
+                    id = ledgerIdCounter++,
+                    day = s.gameDay,
+                    hour = s.gameHourFloat.toInt(),
+                    category = FinanceTxnCategory.HUB_ROUTE,
+                    title = "Opened Hub ${hub.code}",
+                    detail = hub.name,
+                    amount = -hub.unlockCost,
+                    balanceAfter = nextCash,
+                    mode = s.activeDivision,
+                ),
                 gold = s.gold + 10,
                 unlockedHubCodes = newHubs,
                 hubLevels = s.hubLevels + (hub.code to 1),
-                contracts = bonusContracts + s.contracts.take(6),
+                contracts = bonusContracts + s.contracts.take(8),
                 reputationXp = s.reputationXp + 180,
                 events = (listOf(
                     GameEvent(
@@ -2653,32 +2886,184 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun takeLoan(amount: Double) {
+    fun openBankLoan(bankId: String, amount: Double, termDays: Int) {
         _uiState.update { s ->
-            if (s.loanDebt + amount > s.creditLimit) {
-                return@update s.copy(lastToast = "You've reached your $${formatCompact(s.creditLimit)} credit limit.")
+            val offer = BankCatalog.offerById(bankId)
+            val credit = s.creditReport
+            if (credit.score < offer.minCreditScore) {
+                return@update s.copy(lastToast = "${offer.name} requires credit score ${offer.minCreditScore}+.")
             }
+            val safeAmount = amount.coerceIn(10_000.0, offer.maxAmount).roundToInt().toDouble()
+            if (s.loanDebt + safeAmount > credit.maxLimit) {
+                return@update s.copy(lastToast = "Exceeds your $${formatCompact(credit.maxLimit)} total credit limit.")
+            }
+            val safeTerm = termDays.coerceIn(5, 30)
+            val originationFee = (safeAmount * (offer.originationFeePct / 100.0)).roundToInt().toDouble()
+            val netDisbursed = (safeAmount - originationFee).coerceAtLeast(0.0)
+            val loan = LoanFacility(
+                id = "ln_${loanIdCounter++}_${System.currentTimeMillis() % 1000}",
+                bankId = offer.id,
+                bankName = offer.name,
+                originalPrincipal = safeAmount,
+                remainingBalance = safeAmount,
+                dailyRatePct = offer.dailyRatePct,
+                originationDay = s.gameDay,
+                termDays = safeTerm,
+                daysRemaining = safeTerm,
+                autoPayEnabled = true,
+            )
+            val nextLoans = s.loans + loan
+            val nextCash = s.cash + netDisbursed
             val updated = s.copy(
-                cash = s.cash + amount,
-                loanDebt = s.loanDebt + amount,
-                lastToast = "Borrowed $${formatCompact(amount)} (1.5% daily interest).",
+                cash = nextCash,
+                loans = nextLoans,
+                loanDebt = nextLoans.sumOf { it.remainingBalance },
+                totalInterestExpense = s.totalInterestExpense + originationFee,
+                ledger = FinanceSystem.appendTransaction(
+                    existing = s.ledger,
+                    id = ledgerIdCounter++,
+                    day = s.gameDay,
+                    hour = s.gameHourFloat.toInt(),
+                    category = FinanceTxnCategory.LOAN_DRAW,
+                    title = "${offer.shortCode} Loan Disbursed",
+                    detail = "$safeTerm-day term @ ${offer.dailyRatePct}%/d (fee $${formatCompact(originationFee)})",
+                    amount = netDisbursed,
+                    balanceAfter = nextCash,
+                ),
+                events = (listOf(
+                    GameEvent(
+                        id = eventIdCounter++,
+                        day = s.gameDay,
+                        hour = s.gameHourFloat.toInt(),
+                        title = "Loan Approved: ${offer.name}",
+                        detail = "+$${formatCompact(netDisbursed)} net disbursed • ${safeTerm}d @ ${offer.dailyRatePct}%/day",
+                        severity = EventSeverity.SUCCESS,
+                    ),
+                ) + s.events).take(20),
+                sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
+                lastToast = "Approved $${formatCompact(safeAmount)} from ${offer.name}!",
             )
             saveStore.save(updated)
             updated
         }
     }
 
-    fun repayLoan(amount: Double) {
+    fun repayLoanFacility(loanId: String, amount: Double) {
         _uiState.update { s ->
-            val payment = amount.coerceAtMost(s.loanDebt).coerceAtMost(s.cash)
+            val target = s.loans.firstOrNull { it.id == loanId } ?: return@update s
+            val payment = amount.coerceAtMost(target.remainingBalance).coerceAtMost(s.cash)
             if (payment <= 0.0) return@update s
+            val nextLoans = s.loans.mapNotNull { ln ->
+                if (ln.id != loanId) ln
+                else {
+                    val rem = (ln.remainingBalance - payment).coerceAtLeast(0.0)
+                    if (rem <= 1.0) null else ln.copy(remainingBalance = rem)
+                }
+            }
+            val paidOff = nextLoans.none { it.id == loanId }
+            val nextCash = s.cash - payment
             val updated = s.copy(
-                cash = s.cash - payment,
-                loanDebt = (s.loanDebt - payment).coerceAtLeast(0.0),
-                lastToast = "Paid $${formatCompact(payment)} toward your loan.",
+                cash = nextCash,
+                loans = nextLoans,
+                loanDebt = nextLoans.sumOf { it.remainingBalance },
+                ledger = FinanceSystem.appendTransaction(
+                    existing = s.ledger,
+                    id = ledgerIdCounter++,
+                    day = s.gameDay,
+                    hour = s.gameHourFloat.toInt(),
+                    category = FinanceTxnCategory.LOAN_REPAY,
+                    title = if (paidOff) "Loan Paid Off" else "Loan Repayment",
+                    detail = target.bankName,
+                    amount = -payment,
+                    balanceAfter = nextCash,
+                ),
+                sfxEvent = GameSfx.REACTION_POSITIVE to System.nanoTime(),
+                lastToast = if (paidOff) "Paid off ${target.bankName} loan!" else "Paid $${formatCompact(payment)} toward ${target.bankName}.",
             )
             saveStore.save(updated)
             updated
+        }
+    }
+
+    fun toggleLoanAutoPay(loanId: String) {
+        _uiState.update { s ->
+            val nextLoans = s.loans.map { if (it.id == loanId) it.copy(autoPayEnabled = !it.autoPayEnabled) else it }
+            val updated = s.copy(loans = nextLoans)
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun depositToSavings(amount: Double) {
+        _uiState.update { s ->
+            val dep = amount.coerceAtMost(s.cash).roundToInt().toDouble()
+            if (dep <= 0.0) return@update s
+            val nextCash = s.cash - dep
+            val updated = s.copy(
+                cash = nextCash,
+                savingsBalance = s.savingsBalance + dep,
+                ledger = FinanceSystem.appendTransaction(
+                    existing = s.ledger,
+                    id = ledgerIdCounter++,
+                    day = s.gameDay,
+                    hour = s.gameHourFloat.toInt(),
+                    category = FinanceTxnCategory.BANK_DEPOSIT,
+                    title = "Savings Deposit",
+                    detail = "Earning ${BankCatalog.SAVINGS_DAILY_YIELD_PCT}% daily yield",
+                    amount = -dep,
+                    balanceAfter = nextCash,
+                ),
+                lastToast = "Deposited $${formatCompact(dep)} into Savings Vault.",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun withdrawFromSavings(amount: Double) {
+        _uiState.update { s ->
+            val wd = amount.coerceAtMost(s.savingsBalance).roundToInt().toDouble()
+            if (wd <= 0.0) return@update s
+            val nextCash = s.cash + wd
+            val updated = s.copy(
+                cash = nextCash,
+                savingsBalance = (s.savingsBalance - wd).coerceAtLeast(0.0),
+                ledger = FinanceSystem.appendTransaction(
+                    existing = s.ledger,
+                    id = ledgerIdCounter++,
+                    day = s.gameDay,
+                    hour = s.gameHourFloat.toInt(),
+                    category = FinanceTxnCategory.BANK_WITHDRAW,
+                    title = "Savings Withdrawal",
+                    detail = "Transferred to operating treasury",
+                    amount = wd,
+                    balanceAfter = nextCash,
+                ),
+                lastToast = "Withdrew $${formatCompact(wd)} to operating cash.",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun takeLoan(amount: Double) = openBankLoan("continental_trust", amount, 14)
+
+    fun repayLoan(amount: Double) {
+        val first = _uiState.value.loans.firstOrNull()
+        if (first != null) {
+            repayLoanFacility(first.id, amount)
+        } else {
+            _uiState.update { s ->
+                val payment = amount.coerceAtMost(s.loanDebt).coerceAtMost(s.cash)
+                if (payment <= 0.0) return@update s
+                val updated = s.copy(
+                    cash = s.cash - payment,
+                    loanDebt = (s.loanDebt - payment).coerceAtLeast(0.0),
+                    lastToast = "Paid $${formatCompact(payment)} toward your loan.",
+                )
+                saveStore.save(updated)
+                updated
+            }
         }
     }
 
