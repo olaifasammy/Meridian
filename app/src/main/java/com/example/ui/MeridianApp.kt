@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -29,16 +31,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Assessment
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.LocalShipping
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.rounded.Assessment
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.LocalShipping
-import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Warehouse
+import androidx.compose.material.icons.rounded.Assignment
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -60,6 +61,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -82,23 +84,25 @@ import com.example.ui.components.TelemetryTopHud
 import com.example.ui.components.VehicleGpsInspector
 import com.example.ui.components.WelcomeCommanderDialog
 import com.example.ui.components.directionalSlideTransform
+import com.example.ui.screens.AchievementsScreen
 import com.example.ui.screens.CompanyProfileScreen
 import com.example.ui.components.DispatchContractDialog
 import com.example.ui.screens.ContractsScreen
 import com.example.ui.screens.DealershipScreen
 import com.example.ui.screens.DispatchMapScreen
-import com.example.ui.screens.FinanceScreen
 import com.example.ui.screens.FleetScreen
-import com.example.ui.screens.HubsScreen
 import com.example.ui.screens.ResetCareerDialog
 import com.example.ui.screens.SetupWizardScreen
 import com.example.ui.screens.SplashWelcomeScreen
 import com.example.ui.theme.CriticalCoral
 import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.InkDark
 import com.example.ui.theme.InkMuted
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.InkWhite
 import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.SignalEmerald
-import com.example.ui.theme.SlateSurface
+import com.example.ui.theme.SpaceGroteskFont
 
 @Composable
 fun MeridianApp(
@@ -167,6 +171,7 @@ fun MeridianApp(
 
     BackHandler(
         enabled = uiState.gpsInspectorUnitId != null ||
+            uiState.showAchievementsSheet ||
             uiState.showProfileSheet ||
             uiState.selectedContractForDispatch != null ||
             uiState.showShopSheet ||
@@ -175,6 +180,7 @@ fun MeridianApp(
     ) {
         when {
             uiState.gpsInspectorUnitId != null -> viewModel.openGpsInspector(null)
+            uiState.showAchievementsSheet -> viewModel.setShowAchievementsSheet(false)
             uiState.showProfileSheet -> viewModel.setShowProfileSheet(false)
             uiState.selectedContractForDispatch != null -> viewModel.openDispatchSheet(null)
             uiState.showShopSheet -> viewModel.setShowShopSheet(false)
@@ -270,8 +276,6 @@ fun MeridianApp(
                 0 -> GameTab.MAP
                 1 -> if (uiState.activeDivision == TransportMode.AIR) GameTab.FLEET else GameTab.CONTRACTS
                 2 -> GameTab.FLEET
-                3 -> GameTab.HUBS
-                4 -> GameTab.FINANCE
                 else -> null
             }
             MeridianBottomBar(
@@ -408,20 +412,9 @@ fun MeridianApp(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             viewModel.enableBorderPreClearance()
                         },
-                        onOpenBuyHubs = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.selectTab(GameTab.HUBS)
-                        },
-                    )
-                    GameTab.HUBS -> HubsScreen(
-                        uiState = uiState,
                         onUnlockHub = { hub ->
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             viewModel.unlockHub(hub)
-                        },
-                        onUpgradeHub = { hub ->
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.upgradeHub(hub)
                         },
                         onOpenRoute = { origin, dest, mode ->
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -438,17 +431,6 @@ fun MeridianApp(
                             } else {
                                 viewModel.selectTab(GameTab.MAP)
                             }
-                        },
-                    )
-                    GameTab.FINANCE -> FinanceScreen(
-                        uiState = uiState,
-                        onTakeLoan = { amt ->
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.takeLoan(amt)
-                        },
-                        onRepayLoan = { amt ->
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.repayLoan(amt)
                         },
                         onRequestReset = { viewModel.setShowResetConfirm(true) },
                     )
@@ -567,6 +549,10 @@ fun MeridianApp(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 viewModel.renameCompany(newName)
             },
+            onOpenAchievements = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.setShowAchievementsSheet(true)
+            },
             onToggleSound = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 viewModel.toggleSound()
@@ -592,6 +578,35 @@ fun MeridianApp(
                 viewModel.replayGuide()
             },
             onClose = { viewModel.setShowProfileSheet(false) },
+        )
+    }
+
+    AnimatedVisibility(
+        visible = uiState.showAchievementsSheet,
+        enter = slideInVertically(
+            initialOffsetY = { it / 5 },
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f),
+        ) + fadeIn(tween(200)),
+        exit = slideOutVertically(
+            targetOffsetY = { it / 5 },
+            animationSpec = tween(180),
+        ) + fadeOut(tween(150)),
+    ) {
+        AchievementsScreen(
+            uiState = uiState,
+            onClaimTier = { trackId ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                viewModel.claimAchievementTier(trackId)
+            },
+            onClaimBadge = { badgeId ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                viewModel.claimAchievementBadge(badgeId)
+            },
+            onClaimAll = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                viewModel.claimAllAchievements()
+            },
+            onBack = { viewModel.setShowAchievementsSheet(false) },
         )
     }
 
@@ -647,126 +662,142 @@ private data class NavEntry(
 private fun MeridianBottomBar(
     activeTab: GameTab,
     activeDivision: TransportMode,
-    activeAccent: androidx.compose.ui.graphics.Color,
+    activeAccent: Color,
     fleetAlertCount: Int,
     highlightedTab: GameTab? = null,
     onTabSelected: (GameTab) -> Unit,
 ) {
-    // Air division scheduling is deferred — keep Loads/Dispatch tab invisible for planes
+    // Air division scheduling is deferred — keep Jobs tab invisible for planes
     val entries = buildList {
-        add(NavEntry(GameTab.MAP, Icons.Rounded.Public, Icons.Outlined.Public))
+        add(NavEntry(GameTab.MAP, Icons.Rounded.Explore, Icons.Outlined.Explore))
         if (activeDivision != TransportMode.AIR) {
-            add(NavEntry(GameTab.CONTRACTS, Icons.Rounded.Inventory2, Icons.Outlined.Inventory2))
+            add(NavEntry(GameTab.CONTRACTS, Icons.Rounded.Assignment, Icons.Outlined.Assignment))
         }
-        add(NavEntry(GameTab.FLEET, Icons.Rounded.LocalShipping, Icons.Outlined.LocalShipping))
-        add(NavEntry(GameTab.HUBS, Icons.Rounded.Hub, Icons.Outlined.Hub))
-        add(NavEntry(GameTab.FINANCE, Icons.Rounded.Assessment, Icons.Outlined.Assessment))
+        add(NavEntry(GameTab.FLEET, Icons.Rounded.Warehouse, Icons.Outlined.Warehouse))
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(
-                        androidx.compose.ui.graphics.Color(0xE80A1426),
-                        androidx.compose.ui.graphics.Color(0xFA050912),
-                    ),
-                ),
-            ),
+            .background(Color(0xF8070B13)),
     ) {
-        Column {
-            HorizontalDivider(color = activeAccent.copy(alpha = 0.35f), thickness = 1.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                entries.forEach { entry ->
-                    val selected = activeTab == entry.tab
-                    val isGuideTarget = highlightedTab == entry.tab
-                    val iconTint by animateColorAsState(
-                        targetValue = if (selected) com.example.ui.theme.InkDark else if (isGuideTarget) SignalEmerald else InkMuted,
-                        animationSpec = tween(220),
-                        label = "nav_icon_${entry.tab.name}",
-                    )
-                    val labelColor by animateColorAsState(
-                        targetValue = if (selected) activeAccent else if (isGuideTarget) SignalEmerald else InkMuted,
-                        animationSpec = tween(220),
-                        label = "nav_label_${entry.tab.name}",
-                    )
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(12.dp))
-                            .then(
-                                if (isGuideTarget) {
-                                    Modifier
-                                        .background(SignalEmerald.copy(alpha = 0.14f))
-                                        .border(1.5.dp, SignalEmerald, RoundedCornerShape(12.dp))
-                                } else Modifier,
-                            )
-                            .clickable { onTabSelected(entry.tab) }
-                            .padding(vertical = 3.dp)
-                            .testTag("nav_${entry.tab.name.lowercase()}"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(width = 44.dp, height = 30.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .then(
-                                        if (selected) {
-                                            Modifier.background(
-                                                androidx.compose.ui.graphics.Brush.verticalGradient(
-                                                    listOf(
-                                                        androidx.compose.ui.graphics.lerp(activeAccent, androidx.compose.ui.graphics.Color.White, 0.28f),
-                                                        activeAccent,
-                                                        androidx.compose.ui.graphics.lerp(activeAccent, androidx.compose.ui.graphics.Color.Black, 0.18f),
-                                                    ),
-                                                ),
-                                            )
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) entry.activeIcon else entry.inactiveIcon,
-                                    contentDescription = entry.tab.label,
-                                    tint = iconTint,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            if (entry.tab == GameTab.FLEET && fleetAlertCount > 0) {
-                                LivePulseDot(
-                                    color = CriticalCoral,
-                                    size = 7.dp,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .offset(x = 3.dp, y = (-3).dp),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = entry.tab.label.uppercase(),
-                            fontFamily = com.example.ui.theme.SpaceGroteskFont,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = labelColor,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                letterSpacing = 0.5.sp,
-                            ),
-                            maxLines = 1,
+        HorizontalDivider(
+            color = HairlineBorder.copy(alpha = 0.85f),
+            thickness = 0.75.dp,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            entries.forEach { entry ->
+                val selected = activeTab == entry.tab
+                val isGuideTarget = highlightedTab == entry.tab
+
+                val pillWidth by animateDpAsState(
+                    targetValue = if (selected) 68.dp else 0.dp,
+                    animationSpec = spring(dampingRatio = 0.76f, stiffness = 460f),
+                    label = "nav_pill_w_${entry.tab.name}",
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.08f else 1.0f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+                    label = "nav_icon_scale_${entry.tab.name}",
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = when {
+                        selected -> lerp(activeAccent, Color.White, 0.28f)
+                        isGuideTarget -> SignalEmerald
+                        else -> InkSecondary
+                    },
+                    animationSpec = tween(200),
+                    label = "nav_icon_${entry.tab.name}",
+                )
+                val labelColor by animateColorAsState(
+                    targetValue = when {
+                        selected -> InkWhite
+                        isGuideTarget -> SignalEmerald
+                        else -> InkMuted
+                    },
+                    animationSpec = tween(200),
+                    label = "nav_label_${entry.tab.name}",
+                )
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .then(
+                            if (isGuideTarget) {
+                                Modifier
+                                    .background(SignalEmerald.copy(alpha = 0.14f))
+                                    .border(1.5.dp, SignalEmerald, RoundedCornerShape(14.dp))
+                            } else Modifier,
                         )
+                        .clickable { onTabSelected(entry.tab) }
+                        .padding(vertical = 4.dp)
+                        .testTag("nav_${entry.tab.name.lowercase()}"),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(width = 68.dp, height = 38.dp),
+                    ) {
+                        if (pillWidth > 0.dp) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = pillWidth, height = 38.dp)
+                                    .clip(CircleShape)
+                                    .background(activeAccent.copy(alpha = 0.18f))
+                                    .border(
+                                        width = 1.dp,
+                                        color = activeAccent.copy(alpha = 0.34f),
+                                        shape = CircleShape,
+                                    ),
+                            )
+                        }
+                        Icon(
+                            imageVector = if (selected) entry.activeIcon else entry.inactiveIcon,
+                            contentDescription = entry.tab.label,
+                            tint = iconTint,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                },
+                        )
+                        if (entry.tab == GameTab.FLEET && fleetAlertCount > 0) {
+                            LivePulseDot(
+                                color = CriticalCoral,
+                                size = 8.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-12).dp, y = 3.dp),
+                            )
+                        }
                     }
+
+                    Spacer(Modifier.height(4.dp))
+
+                    Text(
+                        text = entry.tab.label,
+                        fontFamily = SpaceGroteskFont,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = labelColor,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 11.5.sp,
+                            letterSpacing = 0.2.sp,
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

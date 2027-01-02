@@ -98,6 +98,10 @@ class GameSaveStore(context: Context) {
             put("ambOn", state.ambientEnabled)
             put("sfxOn", state.sfxEnabled)
             put("musicTrack", state.selectedMusicTrack.name)
+            put("achTiers", JSONObject().apply {
+                state.claimedAchievementTiers.forEach { (k, v) -> put(k, v) }
+            })
+            put("achBadges", JSONArray(state.claimedAchievementBadges.toList()))
         }
         prefs.edit().putString(KEY_SAVE, root.toString()).apply()
     }
@@ -268,6 +272,24 @@ class GameSaveStore(context: Context) {
                 selectedMusicTrack = runCatching {
                     MusicTrack.valueOf(root.optString("musicTrack", MusicTrack.HORIZON_CRUISE.name))
                 }.getOrDefault(MusicTrack.HORIZON_CRUISE),
+                claimedAchievementTiers = buildMap {
+                    root.optJSONObject("achTiers")?.let { obj ->
+                        val keys = obj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val v = obj.optInt(k, 0)
+                            if (v > 0) put(k, v)
+                        }
+                    }
+                },
+                claimedAchievementBadges = buildSet {
+                    root.optJSONArray("achBadges")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val id = arr.optString(i)
+                            if (id.isNotBlank()) add(id)
+                        }
+                    }
+                },
             )
         }.getOrNull()
     }

@@ -1179,7 +1179,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
 
     fun advanceGuideStep() {
         _uiState.update { s ->
-            var nextIdx = if (s.guideStepIndex >= 5) -1 else s.guideStepIndex + 1
+            var nextIdx = if (s.guideStepIndex >= 3) -1 else s.guideStepIndex + 1
             // Skip Dispatch Board guide step while in Air division (scheduling hidden for planes)
             if (s.activeDivision == TransportMode.AIR && nextIdx == 1) {
                 nextIdx = 2
@@ -1188,8 +1188,6 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 0 -> GameTab.MAP
                 1 -> GameTab.CONTRACTS
                 2 -> GameTab.FLEET
-                3 -> GameTab.HUBS
-                4 -> GameTab.FINANCE
                 else -> s.activeTab
             }
             val next = s.copy(guideStepIndex = nextIdx, activeTab = nextTab)
@@ -1210,6 +1208,7 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { s ->
             val next = s.copy(
                 showProfileSheet = false,
+                showAchievementsSheet = false,
                 showWelcomeOverlay = false,
                 activeTab = GameTab.MAP,
                 guideStepIndex = 0,
@@ -1251,7 +1250,16 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setShowProfileSheet(show: Boolean) {
-        _uiState.update { it.copy(showProfileSheet = show) }
+        _uiState.update {
+            it.copy(
+                showProfileSheet = show,
+                showAchievementsSheet = if (!show) false else it.showAchievementsSheet,
+            )
+        }
+    }
+
+    fun setShowAchievementsSheet(show: Boolean) {
+        _uiState.update { it.copy(showAchievementsSheet = show) }
     }
 
     fun openGpsInspector(unitId: String?) {
@@ -1335,9 +1343,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             val unitRig = unit.resolvedEquipment
-            if (!unitRig.canHaul(contract.equipmentType)) {
+            if (!unit.canHaul(contract.equipmentType)) {
                 return@update s.copy(
-                    lastToast = "${unit.callsign}'s ${unitRig.shortLabel} trailer can't carry ${contract.equipmentType.shortLabel} cargo. Switch trailers in Garage.",
+                    lastToast = "${unit.callsign}'s ${unitRig.shortLabel} trailer can't haul ${contract.equipmentType.displayName} cargo. Attach a matching trailer in Garage.",
                 )
             }
             val effectiveDistKm = if (unit.mode == TransportMode.ROAD) {
@@ -2605,6 +2613,121 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         unitCounter = 102
         lastSavedHourBucket = -1
         _uiState.value = buildInitialState(loadedOverride = null).copy(showWelcomeScreen = true)
+    }
+
+    fun claimAchievementTier(trackId: String) {
+        _uiState.update { s ->
+            val mission = AchievementsCatalog.trackRewardFor(s, trackId) ?: return@update s
+            val reward = mission.reward
+            val updatedTiers = s.claimedAchievementTiers + (trackId to mission.currentTier)
+            val updated = s.copy(
+                cash = s.cash + reward.cash,
+                gold = s.gold + reward.gold,
+                reputationXp = s.reputationXp + reward.xp,
+                claimedAchievementTiers = updatedTiers,
+                events = (listOf(
+                    GameEvent(
+                        id = eventIdCounter++,
+                        day = s.gameDay,
+                        hour = s.gameHourFloat.toInt(),
+                        title = "Milestone Tier ${mission.currentTier}: ${mission.title}",
+                        detail = "+$${formatCompact(reward.cash)} • +${reward.gold} Gold • +${reward.xp} XP",
+                        severity = EventSeverity.SUCCESS,
+                    ),
+                ) + s.events).take(20),
+                sfxEvent = GameSfx.CASH_EARNED to System.nanoTime(),
+                lastToast = "Claimed ${mission.title} Tier ${mission.currentTier}: +$${formatCompact(reward.cash)} & +${reward.gold} Gold!",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun claimAchievementBadge(badgeId: String) {
+        _uiState.update { s ->
+            val badge = AchievementsCatalog.badgeRewardFor(s, badgeId) ?: return@update s
+            val reward = badge.reward
+            val updatedBadges = s.claimedAchievementBadges + badgeId
+            val updated = s.copy(
+                cash = s.cash + reward.cash,
+                gold = s.gold + reward.gold,
+                reputationXp = s.reputationXp + reward.xp,
+                claimedAchievementBadges = updatedBadges,
+                events = (listOf(
+                    GameEvent(
+                        id = eventIdCounter++,
+                        day = s.gameDay,
+                        hour = s.gameHourFloat.toInt(),
+                        title = "Badge Unlocked: ${badge.title}",
+                        detail = "+$${formatCompact(reward.cash)} • +${reward.gold} Gold • +${reward.xp} XP",
+                        severity = EventSeverity.SUCCESS,
+                    ),
+                ) + s.events).take(20),
+                sfxEvent = GameSfx.CASH_EARNED to System.nanoTime(),
+                lastToast = "Unlocked ${badge.title}: +$${formatCompact(reward.cash)} & +${reward.gold} Gold!",
+            )
+            saveStore.save(updated)
+            updated
+        }
+    }
+
+    fun claimAllAchievements() {
+        _uiState.update { s ->
+            var cur = s
+            var totalCash = 0.0
+            var totalGold = 0
+            var totalXp = 0
+            var count = 0
+
+            val nextTiers = cur.claimedAchievementTiers.toMutableMap()
+            var progressMade = true
+            while (progressMade) {
+                progressMade = false
+                val ready = AchievementsCatalog.evaluateEndless(cur).filter { it.isReadyToClaim }
+                for (m in ready) {
+                    nextTiers[m.trackId] = m.currentTier
+                    totalCash += m.reward.cash
+                    totalGold += m.reward.gold
+                    totalXp += m.reward.xp
+                    count++
+                    progressMade = true
+                }
+                cur = cur.copy(claimedAchievementTiers = nextTiers.toMap())
+            }
+
+            val readyBadges = AchievementsCatalog.evaluateBadges(cur).filter { it.isReadyToClaim }
+            val nextBadges = cur.claimedAchievementBadges.toMutableSet()
+            for (b in readyBadges) {
+                nextBadges.add(b.badgeId)
+                totalCash += b.reward.cash
+                totalGold += b.reward.gold
+                totalXp += b.reward.xp
+                count++
+            }
+
+            if (count == 0) return@update s
+            val updated = cur.copy(
+                cash = s.cash + totalCash,
+                gold = s.gold + totalGold,
+                reputationXp = s.reputationXp + totalXp,
+                claimedAchievementTiers = nextTiers,
+                claimedAchievementBadges = nextBadges,
+                events = (listOf(
+                    GameEvent(
+                        id = eventIdCounter++,
+                        day = s.gameDay,
+                        hour = s.gameHourFloat.toInt(),
+                        title = "Claimed $count Milestone Rewards",
+                        detail = "+$${formatCompact(totalCash)} • +$totalGold Gold • +$totalXp XP",
+                        severity = EventSeverity.SUCCESS,
+                    ),
+                ) + s.events).take(20),
+                sfxEvent = GameSfx.CASH_EARNED to System.nanoTime(),
+                lastToast = "Claimed $count awards: +$${formatCompact(totalCash)} & +$totalGold Gold!",
+            )
+            saveStore.save(updated)
+            updated
+        }
     }
 
     fun consumeToast() {

@@ -63,6 +63,7 @@ import com.example.game.TransportMode
 import com.example.game.formatCompact
 import com.example.ui.theme.CriticalCoral
 import com.example.ui.theme.ElevatedCard
+import com.example.ui.theme.GoldHighlight
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HighwayAmber
 import com.example.ui.theme.InkDark
@@ -178,6 +179,16 @@ fun TelemetryTopHud(
                                 contentDescription = activeDiv.shortLabel,
                                 tint = InkDark,
                                 modifier = Modifier.size(9.dp),
+                            )
+                        }
+                        if (uiState.claimableAchievementsCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(GoldHighlight)
+                                    .border(1.5.dp, Color(0xFF050B16), CircleShape),
                             )
                         }
                     }

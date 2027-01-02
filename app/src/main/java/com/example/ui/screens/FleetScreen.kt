@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,9 +39,11 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.FlightTakeoff
+import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.Hotel
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
@@ -98,6 +101,7 @@ import com.example.game.TireOption
 import com.example.game.TransportMode
 import com.example.game.TruckBuildConfig
 import com.example.game.UnitStatus
+import com.example.game.VehicleCompatibility
 import com.example.game.VehiclePhysics
 import com.example.game.WorldCatalog
 import com.example.game.formatCompact
@@ -126,6 +130,7 @@ import com.example.ui.components.VEHICLE_LIVERY_PRESETS
 import com.example.ui.components.gameCockpitBackground
 import com.example.ui.components.resolveLiveryAccent
 import com.example.ui.components.studioRenderFor
+import com.example.ui.components.studioRenderForModel
 import com.example.ui.theme.CriticalCoral
 import com.example.ui.theme.ElevatedCard
 import com.example.ui.theme.HairlineBorder
@@ -153,6 +158,7 @@ private enum class GarageView {
     MAINTENANCE_BOOK,
     LIVERY_STUDIO,
     TERMINALS_HUBS,
+    HUBS_MARKET,
     HQ_FINANCE,
     REGULATION_DEPOT,
 }
@@ -206,7 +212,11 @@ fun FleetScreen(
     onRegisterVehicle: (String, String?) -> Unit = { _, _ -> },
     onBuyPermit: (String, String, Double) -> Unit = { _, _, _ -> },
     onEnableBorderPreClearance: () -> Unit = {},
-    onOpenBuyHubs: () -> Unit = {},
+    onUnlockHub: (com.example.game.Hub) -> Unit = {},
+    onOpenRoute: (String, String, TransportMode) -> Unit = { _, _, _ -> },
+    onCloseRoute: (String) -> Unit = {},
+    onGoToDispatch: (TransportMode) -> Unit = {},
+    onRequestReset: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val activeDiv = uiState.activeDivision
@@ -222,6 +232,7 @@ fun FleetScreen(
     BackHandler(enabled = view != GarageView.HUB) {
         view = when (view) {
             GarageView.DETAILS -> GarageView.LIST
+            GarageView.HUBS_MARKET -> GarageView.TERMINALS_HUBS
             else -> GarageView.HUB
         }
     }
@@ -338,14 +349,62 @@ fun FleetScreen(
                     selectedUnitId = unitId
                     view = GarageView.DETAILS
                 },
-                onOpenBuyHubs = onOpenBuyHubs,
+                onOpenBuyHubs = { view = GarageView.HUBS_MARKET },
                 onBack = { view = GarageView.HUB },
             )
+
+            GarageView.HUBS_MARKET -> Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF060B14))
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { view = GarageView.TERMINALS_HUBS },
+                        modifier = Modifier.testTag("hubs_market_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back to Terminals & Hubs",
+                            tint = InkWhite,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Hubs & Route Network",
+                            fontFamily = SpaceGroteskFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = InkWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${uiState.unlockedHubCodes.size} OWNED HUBS • ${uiState.openedRoutes.size} ROUTES OPEN",
+                            style = MonoSmall.copy(color = activeDiv.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
+                HorizontalDivider(color = activeDiv.accent.copy(alpha = 0.25f))
+                HubsScreen(
+                    uiState = uiState,
+                    onUnlockHub = onUnlockHub,
+                    onUpgradeHub = onUpgradeHub,
+                    onOpenRoute = onOpenRoute,
+                    onCloseRoute = onCloseRoute,
+                    onGoToDispatch = onGoToDispatch,
+                    modifier = Modifier.weight(1f),
+                )
+            }
 
             GarageView.HQ_FINANCE -> HqFinanceHubScreen(
                 uiState = uiState,
                 onTakeLoan = onTakeLoan,
                 onRepayLoan = onRepayLoan,
+                onRequestReset = onRequestReset,
                 onBack = { view = GarageView.HUB },
             )
 
@@ -1229,6 +1288,8 @@ private fun GarageUnitDetails(
                     config = unitConfig,
                     specs = unitSpecs,
                     manufacturerId = tpl?.manufacturerId ?: "volvo",
+                    modelId = tpl?.modelId,
+                    isElectric = tpl?.isElectric == true,
                     platePreview = unit.displayPlate,
                     isGovRegistered = unit.isGovRegistered,
                     showTopTelemetry = false,
@@ -1236,7 +1297,7 @@ private fun GarageUnitDetails(
                 )
             } else {
                 MeridianAsyncImage(
-                    modelRes = studioRenderFor(tpl?.manufacturerId, unit.mode),
+                    modelRes = if (tpl != null) studioRenderForModel(tpl) else studioRenderFor(null, unit.mode),
                     contentDescription = unit.modelName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -1393,10 +1454,13 @@ private fun GarageUnitDetails(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                val hasActiveTrip = unit.assignment != null ||
+                    unit.status == UnitStatus.EN_ROUTE ||
+                    unit.status == UnitStatus.DELAYED
                 GameSteelButton(
-                    text = "GPS Live",
-                    icon = Icons.Rounded.FlightTakeoff,
-                    accent = unit.mode.accent,
+                    text = if (hasActiveTrip) "GPS Live" else "Depot GPS",
+                    icon = if (hasActiveTrip) Icons.Rounded.GpsFixed else Icons.Rounded.LocationOn,
+                    accent = if (hasActiveTrip) unit.mode.accent else InkSecondary,
                     onClick = onOpenGps,
                     modifier = Modifier.weight(1f),
                 )
@@ -2189,6 +2253,8 @@ private fun GarageLiveryStudio(
                         config = draftConfig,
                         specs = previewSpecs,
                         manufacturerId = tpl?.manufacturerId ?: "volvo",
+                        modelId = tpl?.modelId,
+                        isElectric = tpl?.isElectric == true,
                         platePreview = normalizedDraftPlate,
                         isGovRegistered = unit.isGovRegistered,
                         initialDetached = unit.isBobtail,
@@ -2199,7 +2265,7 @@ private fun GarageLiveryStudio(
                 }
             } else {
                 MeridianAsyncImage(
-                    modelRes = studioRenderFor(tpl?.manufacturerId, unit.mode),
+                    modelRes = if (tpl != null) studioRenderForModel(tpl) else studioRenderFor(null, unit.mode),
                     contentDescription = unit.modelName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -2238,6 +2304,8 @@ private fun GarageLiveryStudio(
                 .weight(0.41f)
                 .background(ShowroomAbyss),
         ) {
+            val isEvUnit = tpl?.isElectric == true || unit.engine.isElectric || draftConfig.engine.isElectric
+            val unitMfrId = tpl?.manufacturerId
             when (activeWorkshopTab) {
                 WorkshopTab.SETUP -> {
                     LazyColumn(
@@ -2270,12 +2338,21 @@ private fun GarageLiveryStudio(
 
                         if (unit.mode == TransportMode.ROAD) {
                             item(key = "ws_overview_power") {
+                                val packSummary = if (isEvUnit) {
+                                    when (draftConfig.tank) {
+                                        TankOption.TANK_600 -> "550 kWh pack"
+                                        TankOption.TANK_1000 -> "780 kWh pack"
+                                        TankOption.TANK_1450 -> "980 kWh pack"
+                                    }
+                                } else {
+                                    draftConfig.tank.shortLabel
+                                }
                                 StudioOptionRow(
-                                    eyebrow = "POWERTRAIN & CHASSIS",
+                                    eyebrow = if (isEvUnit) "E-DRIVE & CHASSIS" else "POWERTRAIN & CHASSIS",
                                     title = "${draftConfig.engine.displayName} · ${draftConfig.chassis.shortLabel}",
-                                    specLine = "${draftConfig.engine.hp} HP · ${draftConfig.tank.shortLabel} (${previewSpecs.maxRangeKm} km range)",
+                                    specLine = "${draftConfig.engine.hp} HP · $packSummary (${previewSpecs.maxRangeKm} km range)",
                                     priceTag = "TUNE",
-                                    accent = HighwayAmber,
+                                    accent = if (isEvUnit) SignalEmerald else HighwayAmber,
                                     selected = draftConfig.engine != unit.engine || draftConfig.chassis != unit.chassis || draftConfig.tank != unit.tank,
                                     thumbnailRes = MediaLibrary.Parts.forEngine(draftConfig.engine).previewRes,
                                     onClick = {
@@ -2317,11 +2394,24 @@ private fun GarageLiveryStudio(
                 }
 
                 WorkshopTab.POWER -> {
+                    val compatibleEngines = remember(unit.templateId, unitMfrId, tpl?.isElectric, unit.engine) {
+                        VehicleCompatibility.enginesFor(unit.templateId, unitMfrId, tpl?.isElectric == true, unit.engine)
+                    }
+                    val compatibleChassis = remember(unit.templateId, unit.chassis) {
+                        VehicleCompatibility.chassisFor(unit.templateId, unit.chassis)
+                    }
+                    val compatibleTanks = remember(unit.templateId, isEvUnit, unit.tank) {
+                        VehicleCompatibility.tanksFor(unit.templateId, isEvUnit, unit.tank)
+                    }
                     Column(modifier = Modifier.fillMaxSize()) {
                         StudioSubSectionPills(
-                            labels = listOf("Engine", "Chassis", "Fuel Tank"),
+                            labels = listOf(if (isEvUnit) "E-Drive" else "Engine", "Chassis", if (isEvUnit) "Battery" else "Fuel Tank"),
                             selectedIdx = powerSubTab,
-                            accent = HighwayAmber,
+                            accent = when (powerSubTab) {
+                                0 -> if (isEvUnit) SignalEmerald else HighwayAmber
+                                1 -> MaritimeCyan
+                                else -> if (isEvUnit) SignalEmerald else HighwayAmber
+                            },
                             onSelect = { powerSubTab = it },
                         )
                         LazyColumn(
@@ -2330,51 +2420,121 @@ private fun GarageLiveryStudio(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             when (powerSubTab) {
-                                0 -> items(EngineOption.entries, key = { it.name }) { eng ->
-                                    val isCurrent = eng == unit.engine
-                                    val fee = if (isCurrent) 0.0 else (eng.cost - unit.engine.cost).coerceAtLeast(0.0) + 1_800.0
-                                    val spdSign = if (eng.speedBonusKmh >= 0) "+" else ""
-                                    StudioOptionRow(
-                                        eyebrow = "${eng.hp} HP · ${eng.shortLabel}",
-                                        title = eng.displayName,
-                                        specLine = "${eng.torqueNm} Nm · $spdSign${eng.speedBonusKmh.toInt()} km/h · Burn ${(eng.fuelFactor * 100).roundToInt()}%",
-                                        priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
-                                        accent = HighwayAmber,
-                                        selected = draftConfig.engine == eng,
-                                        enabled = !isMoving,
-                                        thumbnailRes = MediaLibrary.Parts.forEngine(eng).previewRes,
-                                        onClick = { draftConfig = draftConfig.copy(engine = eng) },
-                                    )
+                                0 -> {
+                                    items(compatibleEngines, key = { it.name }) { eng ->
+                                        val isCurrent = eng == unit.engine
+                                        val fee = if (isCurrent) 0.0 else (eng.cost - unit.engine.cost).coerceAtLeast(0.0) + 1_800.0
+                                        val spdSign = if (eng.speedBonusKmh >= 0) "+" else ""
+                                        val displLabel = if (eng.isElectric) "Electric eAxle" else "${eng.displacementL}L"
+                                        StudioOptionRow(
+                                            eyebrow = "${eng.hp} HP · ${eng.shortLabel}",
+                                            title = eng.displayName,
+                                            specLine = "${eng.torqueNm} Nm · $displLabel · $spdSign${eng.speedBonusKmh.toInt()} km/h · Burn ${(eng.fuelFactor * 100).roundToInt()}%",
+                                            priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
+                                            accent = if (eng.isElectric) SignalEmerald else HighwayAmber,
+                                            selected = draftConfig.engine == eng,
+                                            enabled = !isMoving,
+                                            thumbnailRes = MediaLibrary.Parts.forEngine(eng).previewRes,
+                                            onClick = {
+                                                val safeEq = if (
+                                                    draftConfig.equipmentType != unit.resolvedEquipment &&
+                                                    VehicleCompatibility.trailerLockReason(draftConfig.equipmentType, draftConfig.chassis, eng) != null
+                                                ) {
+                                                    unit.resolvedEquipment.takeIf {
+                                                        VehicleCompatibility.trailerLockReason(it, draftConfig.chassis, eng) == null
+                                                    } ?: EquipmentType.CURTAINSIDER
+                                                } else {
+                                                    draftConfig.equipmentType
+                                                }
+                                                draftConfig = draftConfig.copy(engine = eng, equipmentType = safeEq)
+                                            },
+                                        )
+                                    }
+                                    item(key = "ws_oem_specialty") {
+                                        StudioOptionRow(
+                                            eyebrow = "OEM CERTIFIED SPEC",
+                                            title = VehicleCompatibility.specialtyTag(unit.templateId),
+                                            specLine = if (isEvUnit) {
+                                                "Factory zero-emission e-drive & HV frame only — no diesel swaps"
+                                            } else {
+                                                "Authentic factory-matched powertrains only — no cross-brand swaps"
+                                            },
+                                            priceTag = "FACTORY",
+                                            accent = if (isEvUnit) SignalEmerald else MaritimeCyan,
+                                            selected = false,
+                                            enabled = false,
+                                            onClick = {},
+                                        )
+                                    }
                                 }
 
-                                1 -> items(ChassisConfig.entries, key = { it.name }) { ch ->
+                                1 -> items(compatibleChassis, key = { it.name }) { ch ->
                                     val isCurrent = ch == unit.chassis
                                     val fee = if (isCurrent) 0.0 else (ch.cost - unit.chassis.cost).coerceAtLeast(0.0) + 2_200.0
                                     StudioOptionRow(
-                                        eyebrow = ch.shortLabel,
-                                        title = ch.displayName,
+                                        eyebrow = if (isEvUnit) "${ch.shortLabel} EV FRAME" else ch.shortLabel,
+                                        title = if (isEvUnit) "${ch.shortLabel} Electric Frame" else ch.displayName,
                                         specLine = "GCW ${ch.gcwLimitTons.toInt()}t · +${ch.payloadBonusTons.toInt()}t · Grip ${ch.tractionRating}",
                                         priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
-                                        accent = ch.accent,
+                                        accent = if (isEvUnit) SignalEmerald else ch.accent,
                                         selected = draftConfig.chassis == ch,
                                         enabled = !isMoving,
-                                        thumbnailRes = MediaLibrary.Parts.forChassis(ch).previewRes,
-                                        onClick = { draftConfig = draftConfig.copy(chassis = ch) },
+                                        thumbnailRes = MediaLibrary.Parts.forChassis(ch, isElectric = isEvUnit).previewRes,
+                                        onClick = {
+                                            val safeEq = if (
+                                                draftConfig.equipmentType != unit.resolvedEquipment &&
+                                                VehicleCompatibility.trailerLockReason(draftConfig.equipmentType, ch, draftConfig.engine) != null
+                                            ) {
+                                                unit.resolvedEquipment.takeIf {
+                                                    VehicleCompatibility.trailerLockReason(it, ch, draftConfig.engine) == null
+                                                } ?: EquipmentType.CURTAINSIDER
+                                            } else {
+                                                draftConfig.equipmentType
+                                            }
+                                            draftConfig = draftConfig.copy(chassis = ch, equipmentType = safeEq)
+                                        },
                                     )
                                 }
 
-                                else -> items(TankOption.entries, key = { it.name }) { tnk ->
+                                else -> items(compatibleTanks, key = { it.name }) { tnk ->
                                     val isCurrent = tnk == unit.tank
                                     val fee = if (isCurrent) 0.0 else (tnk.cost - unit.tank.cost).coerceAtLeast(0.0) + 650.0
+                                    val eyebrow = if (isEvUnit) {
+                                        when (tnk) {
+                                            TankOption.TANK_600 -> "STD PACK · 550 KWH LFP"
+                                            TankOption.TANK_1000 -> "LR PACK · 780 KWH NMC"
+                                            TankOption.TANK_1450 -> "MAX PACK · 980 KWH MCS"
+                                        }
+                                    } else {
+                                        "FUEL TANK"
+                                    }
+                                    val title = if (isEvUnit) {
+                                        when (tnk) {
+                                            TankOption.TANK_600 -> "550 kWh Regional Battery Pack"
+                                            TankOption.TANK_1000 -> "780 kWh Long-Range Battery Pack"
+                                            TankOption.TANK_1450 -> "980 kWh Max-Range MCS Pack"
+                                        }
+                                    } else {
+                                        tnk.displayName
+                                    }
+                                    val note = if (isEvUnit) {
+                                        when (tnk) {
+                                            TankOption.TANK_600 -> "Lightweight urban & regional pack optimizing legal payload capacity."
+                                            TankOption.TANK_1000 -> "Balanced multi-module underframe pack for interstate corridor runs."
+                                            TankOption.TANK_1450 -> "High-density 1000V megawatt-charge pack delivering maximum zero-emission range."
+                                        }
+                                    } else {
+                                        "${tnk.liters}L Diesel Reserve · ${tnk.engineeringNote}"
+                                    }
                                     StudioOptionRow(
-                                        eyebrow = "FUEL TANK",
-                                        title = tnk.displayName,
-                                        specLine = "${tnk.liters}L Diesel Reserve · ${tnk.engineeringNote}",
+                                        eyebrow = eyebrow,
+                                        title = title,
+                                        specLine = note,
                                         priceTag = if (isCurrent) "INSTALLED" else "$${formatCompact(fee)}",
-                                        accent = HighwayAmber,
+                                        accent = if (isEvUnit) SignalEmerald else HighwayAmber,
                                         selected = draftConfig.tank == tnk,
                                         enabled = !isMoving,
-                                        thumbnailRes = MediaLibrary.Parts.forTank(tnk).previewRes,
+                                        thumbnailRes = MediaLibrary.Parts.forTank(tnk, isElectric = isEvUnit).previewRes,
                                         onClick = { draftConfig = draftConfig.copy(tank = tnk) },
                                     )
                                 }
@@ -2386,6 +2546,9 @@ private fun GarageLiveryStudio(
                 WorkshopTab.RIG_TIRES -> {
                     val spareTrailers = remember(ownedTrailers) {
                         ownedTrailers.filter { it.hitchedToUnitId == null }
+                    }
+                    val compatibleCabins = remember(unit.templateId, unit.cabin) {
+                        VehicleCompatibility.cabinsFor(unit.templateId, unit.cabin)
                     }
                     var selectedYardTrailer by remember { mutableStateOf<com.example.game.OwnedTrailer?>(null) }
 
@@ -2427,17 +2590,26 @@ private fun GarageLiveryStudio(
                                                 .roundToInt().toDouble().coerceIn(350.0, 2_500.0)
                                         }
                                         val trSprite = com.example.media.RigSpriteLibrary.resolveTrailer(tr.equipmentType)
+                                        val lockReason = VehicleCompatibility.trailerLockReason(tr.equipmentType, draftConfig.chassis, draftConfig.engine)
                                         StudioOptionRow(
                                             eyebrow = "YARD SPARE · ${tr.code} @ ${tr.currentHubCode}",
                                             title = tr.equipmentType.displayName,
-                                            specLine = "${tr.conditionPct.toInt()}% cond · Resale $${formatCompact(tr.resaleValue)}",
-                                            priceTag = if (sameHub) "FREE HITCH" else "MOVE $${formatCompact(transferFee)}",
-                                            accent = SignalEmerald,
+                                            specLine = if (lockReason != null) {
+                                                "$lockReason · ${tr.conditionPct.toInt()}% cond"
+                                            } else {
+                                                "${tr.conditionPct.toInt()}% cond · Resale $${formatCompact(tr.resaleValue)}"
+                                            },
+                                            priceTag = when {
+                                                lockReason != null -> "LOCKED"
+                                                sameHub -> "FREE HITCH"
+                                                else -> "MOVE $${formatCompact(transferFee)}"
+                                            },
+                                            accent = if (lockReason != null) Color(0xFF64748B) else SignalEmerald,
                                             selected = false,
-                                            enabled = !isMoving,
+                                            enabled = !isMoving && lockReason == null,
                                             thumbnailRes = trSprite?.drawableRes,
                                             thumbnailFit = true,
-                                            onClick = { selectedYardTrailer = tr },
+                                            onClick = { if (lockReason == null) selectedYardTrailer = tr },
                                         )
                                     }
                                 }
@@ -2446,17 +2618,34 @@ private fun GarageLiveryStudio(
                                     val isCurrent = !unit.isBobtail && unit.resolvedEquipment == eq
                                     val spec = RealTrailerCatalog.specFor(eq)
                                     val trSprite = com.example.media.RigSpriteLibrary.resolveTrailer(eq)
+                                    val lockReason = if (unit.mode == TransportMode.ROAD && !isCurrent) {
+                                        VehicleCompatibility.trailerLockReason(eq, draftConfig.chassis, draftConfig.engine)
+                                    } else {
+                                        null
+                                    }
                                     StudioOptionRow(
                                         eyebrow = spec?.oemName?.uppercase(Locale.US) ?: eq.shortLabel,
                                         title = eq.displayName,
-                                        specLine = "${spec?.axleSpec ?: eq.shortLabel} · ${"%.2f".format(eq.rateBonus)}× rate · ${eq.tagline}",
-                                        priceTag = if (isCurrent) "HITCHED" else "$${formatCompact(eq.upfitCost)}",
-                                        accent = eq.accent,
+                                        specLine = if (lockReason != null) {
+                                            "$lockReason · ${"%.2f".format(eq.rateBonus)}× rate"
+                                        } else {
+                                            "${spec?.axleSpec ?: eq.shortLabel} · ${"%.2f".format(eq.rateBonus)}× rate · ${eq.tagline}"
+                                        },
+                                        priceTag = when {
+                                            isCurrent -> "HITCHED"
+                                            lockReason != null -> "LOCKED"
+                                            else -> "$${formatCompact(eq.upfitCost)}"
+                                        },
+                                        accent = if (lockReason != null) Color(0xFF64748B) else eq.accent,
                                         selected = draftConfig.equipmentType == eq,
-                                        enabled = !isMoving,
+                                        enabled = !isMoving && (isCurrent || lockReason == null),
                                         thumbnailRes = trSprite?.drawableRes,
                                         thumbnailFit = true,
-                                        onClick = { draftConfig = draftConfig.copy(equipmentType = eq) },
+                                        onClick = {
+                                            if (isCurrent || lockReason == null) {
+                                                draftConfig = draftConfig.copy(equipmentType = eq)
+                                            }
+                                        },
                                     )
                                 }
 
@@ -2474,7 +2663,7 @@ private fun GarageLiveryStudio(
                                     }
                                 }
                             } else if (rigSubTab == 1) {
-                                items(CabinOption.entries, key = { "cab_${it.name}" }) { cab ->
+                                items(compatibleCabins, key = { "cab_${it.name}" }) { cab ->
                                     val isCurrent = cab == unit.cabin
                                     val fee = if (isCurrent) 0.0 else (cab.cost - unit.cabin.cost).coerceAtLeast(0.0) + 1_400.0
                                     StudioOptionRow(

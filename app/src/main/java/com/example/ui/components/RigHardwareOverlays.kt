@@ -53,6 +53,7 @@ fun DrawScope.drawFuelTankOverlay(
     tankOption: TankOption,
     accentColor: Color,
     isDarkStyleFrame: Boolean = false,
+    isElectric: Boolean = false,
 ) {
     val wheelR = headH * anchors.wheelRadiusRatio
     val stretchFrac = fourthAxleProgress.coerceIn(0f, 1f)
@@ -102,6 +103,108 @@ fun DrawScope.drawFuelTankOverlay(
 
     // 2. Compute animated tank cylinder bounds inside collision-free activeSlotLeft..slotRight
     val clampedRatio = animatedLengthRatio.coerceIn(0.42f, 1.04f)
+    if (isElectric) {
+        // Sleek high-voltage modular battery pack bay (no diesel cylinder or filler cap!)
+        val packW = (activeSlotW * clampedRatio).coerceIn(
+            (activeSlotW * 0.44f).coerceAtLeast(14.dp.toPx()),
+            activeSlotW * 1.01f,
+        )
+        val packRight = slotRight - activeSlotW * 0.01f
+        val packLeft = (packRight - packW).coerceAtLeast(activeSlotLeft)
+        val finalPackW = (packRight - packLeft).coerceAtLeast(12.dp.toPx())
+        val packH = slotH * (if (clampedRatio >= 0.88f) 1.0f else if (clampedRatio >= 0.64f) 0.93f else 0.85f)
+        val packTop = slotBottom - packH
+        val pCorner = (packH * 0.10f).coerceIn(3f, 8f)
+
+        // Recessed shadow backing
+        drawRoundRect(
+            color = Color(0xFF060B12).copy(alpha = 0.88f),
+            topLeft = Offset(baseSlotLeft - 1f, slotTop - 1f),
+            size = Size(baseSlotW + 2f, slotH + 3f),
+            cornerRadius = CornerRadius(pCorner, pCorner),
+        )
+        // Armored anodized matte-graphite HV battery casing
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                0.0f to Color(0xFF334155),
+                0.22f to Color(0xFF1F2937),
+                0.78f to Color(0xFF111827),
+                1.0f to Color(0xFF090D16),
+                startY = packTop,
+                endY = packTop + packH,
+            ),
+            topLeft = Offset(packLeft, packTop),
+            size = Size(finalPackW, packH),
+            cornerRadius = CornerRadius(pCorner, pCorner),
+        )
+        drawRoundRect(
+            color = SignalEmerald.copy(alpha = 0.45f + lockFlash * 0.45f),
+            topLeft = Offset(packLeft, packTop),
+            size = Size(finalPackW, packH),
+            cornerRadius = CornerRadius(pCorner, pCorner),
+            style = Stroke(width = 1.dp.toPx()),
+        )
+        // Modular cell bay segments (2 = STD, 3 = LR, 4 = MAX)
+        val cellCount = when (tankOption) {
+            TankOption.TANK_600 -> 2
+            TankOption.TANK_1000 -> 3
+            TankOption.TANK_1450 -> 4
+        }
+        val gap = 2.5.dp.toPx()
+        val cellW = ((finalPackW - gap * (cellCount + 1)) / cellCount).coerceAtLeast(4f)
+        val ledY = packTop + packH * 0.24f
+        for (i in 0 until cellCount) {
+            val cx = packLeft + gap + i * (cellW + gap)
+            drawRoundRect(
+                color = Color(0xFF0F172A).copy(alpha = 0.72f),
+                topLeft = Offset(cx, packTop + packH * 0.14f),
+                size = Size(cellW, packH * 0.72f),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            )
+            // High-voltage emerald-cyan busbar status strip inside each pack
+            drawLine(
+                color = SignalEmerald.copy(alpha = 0.85f),
+                start = Offset(cx + cellW * 0.18f, ledY),
+                end = Offset(cx + cellW * 0.82f, ledY),
+                strokeWidth = 1.8.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            // Cooling fin seam line
+            drawLine(
+                color = Color(0xFF475569).copy(alpha = 0.55f),
+                start = Offset(cx + cellW * 0.16f, packTop + packH * 0.56f),
+                end = Offset(cx + cellW * 0.84f, packTop + packH * 0.56f),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
+        // Subtle metallic sweep shimmer on battery pack upgrade
+        if (sheenProgress in 0.01f..0.99f) {
+            val sx = packLeft - finalPackW * 0.2f + finalPackW * 1.4f * sheenProgress
+            val sw = (finalPackW * 0.24f).coerceAtLeast(10f)
+            val a = sin(sheenProgress * PI).toFloat().coerceIn(0f, 1f) * 0.52f
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0.0f to Color.Transparent,
+                    0.5f to SignalEmerald.copy(alpha = a),
+                    1.0f to Color.Transparent,
+                    startX = sx - sw,
+                    endX = sx + sw,
+                ),
+                topLeft = Offset(packLeft, packTop),
+                size = Size(finalPackW, packH),
+            )
+        }
+        if (lockFlash > 0.02f) {
+            drawRoundRect(
+                color = SignalEmerald.copy(alpha = lockFlash * 0.85f),
+                topLeft = Offset(packLeft - 1.5f, packTop - 1.5f),
+                size = Size(finalPackW + 3f, packH + 3f),
+                cornerRadius = CornerRadius(pCorner + 1.5f, pCorner + 1.5f),
+                style = Stroke(width = 2.dp.toPx()),
+            )
+        }
+        return
+    }
     val tankW = (activeSlotW * clampedRatio).coerceIn(
         (activeSlotW * 0.44f).coerceAtLeast(11.dp.toPx()),
         activeSlotW * 1.01f,
@@ -657,14 +760,15 @@ fun DrawScope.drawPowertrainVisuals(
     /** 0..1 opacity for temporary 1.5s hood engine-bay X-ray silhouette (0f at rest). */
     engineXrayAlpha: Float,
     isEngineUpgrade: Boolean,
+    hasBakedExhaustStacks: Boolean = false,
 ) {
     val stretchPx = headW * anchors.ballastStretchRatio * fourthAxleProgress.coerceIn(0f, 1f)
     val cabY = headTopPx + idleBobPx + suspensionPx
-    val isV8 = engine.hp >= 640
-    val isTouring = engine.hp in 520 until 640
+    val isV8 = !engine.isElectric && engine.hp >= 640
+    val isTouring = !engine.isElectric && engine.hp in 520 until 640
 
-    // 1. Compact Twin Perforated Chrome Exhaust Stacks hugging cabRearWallX (640–770 HP V8)
-    val stackFrac = exhaustStackProgress.coerceIn(0f, 1f)
+    // 1. Compact Twin Perforated Chrome Exhaust Stacks hugging cabRearWallX (diesel without baked stacks only)
+    val stackFrac = if (engine.isElectric || hasBakedExhaustStacks) 0f else exhaustStackProgress.coerceIn(0f, 1f)
     if (stackFrac > 0.02f) {
         val stackWallX = headLeftPx + headW * anchors.cabRearWallX + stretchPx
         // Constrained strictly <= 0.026 * headW behind cab wall so trailer air-gap stays wide open
@@ -806,6 +910,7 @@ fun DrawScope.drawPowertrainVisuals(
         val bayW = (headW * anchors.hoodW).coerceAtLeast(18.dp.toPx())
         val bayH = (headH * anchors.hoodH).coerceAtLeast(12.dp.toPx())
         val xrayAccent = when {
+            engine.isElectric -> SignalEmerald
             !isEngineUpgrade -> MaritimeCyan
             isV8 -> Color(0xFFFF7043)
             else -> HighwayAmber
@@ -831,6 +936,72 @@ fun DrawScope.drawPowertrainVisuals(
             cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
             style = Stroke(width = 1.2.dp.toPx()),
         )
+
+        if (engine.isElectric) {
+            // Zero-Emission 800V Inverter + Dual Copper-Wound e-Motor Stator Cutaway
+            val invLeft = bayLeft + bayW * 0.14f
+            val invW = bayW * 0.42f
+            val invTop = bayTop + bayH * 0.24f
+            val invH = bayH * 0.52f
+            drawRoundRect(
+                color = SignalEmerald.copy(alpha = 0.20f * xrayAlpha),
+                topLeft = Offset(invLeft, invTop),
+                size = Size(invW, invH),
+                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+            )
+            drawRoundRect(
+                color = SignalEmerald.copy(alpha = 0.88f * xrayAlpha),
+                topLeft = Offset(invLeft, invTop),
+                size = Size(invW, invH),
+                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                style = Stroke(width = 1.dp.toPx()),
+            )
+            // High-voltage bus lines
+            drawLine(
+                color = MaritimeCyan.copy(alpha = 0.85f * xrayAlpha),
+                start = Offset(invLeft + invW, bayTop + bayH * 0.38f),
+                end = Offset(bayLeft + bayW * 0.74f, bayTop + bayH * 0.38f),
+                strokeWidth = 1.3.dp.toPx(),
+            )
+            drawLine(
+                color = SignalEmerald.copy(alpha = 0.85f * xrayAlpha),
+                start = Offset(invLeft + invW, bayTop + bayH * 0.62f),
+                end = Offset(bayLeft + bayW * 0.74f, bayTop + bayH * 0.62f),
+                strokeWidth = 1.3.dp.toPx(),
+            )
+            // Spinning permanent-magnet e-motor rotor
+            val motorCenter = Offset(bayLeft + bayW * 0.79f, bayTop + bayH * 0.50f)
+            val motorR = (bayH * 0.26f).coerceAtLeast(4.dp.toPx())
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(SignalEmerald.copy(alpha = 0.75f * xrayAlpha), Color.Transparent),
+                    center = motorCenter,
+                    radius = motorR * 1.4f,
+                ),
+                radius = motorR * 1.4f,
+                center = motorCenter,
+            )
+            drawCircle(
+                color = SignalEmerald.copy(alpha = 0.92f * xrayAlpha),
+                radius = motorR,
+                center = motorCenter,
+                style = Stroke(width = 1.3.dp.toPx()),
+            )
+            rotate(degrees = xrayAlpha * 300f, pivot = motorCenter) {
+                for (a in 0 until 3) {
+                    val ang = a * 60f
+                    rotate(degrees = ang, pivot = motorCenter) {
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.85f * xrayAlpha),
+                            start = Offset(motorCenter.x - motorR * 0.62f, motorCenter.y),
+                            end = Offset(motorCenter.x + motorR * 0.62f, motorCenter.y),
+                            strokeWidth = 0.9.dp.toPx(),
+                        )
+                    }
+                }
+            }
+            return
+        }
 
         // Internal Diesel Cylinder Block + Glowing Turbocharger Snail Schematic
         val blockLeft = bayLeft + bayW * 0.14f

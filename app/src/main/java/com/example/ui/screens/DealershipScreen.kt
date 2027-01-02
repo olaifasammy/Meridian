@@ -79,6 +79,8 @@ import com.example.game.TankOption
 import com.example.game.TireOption
 import com.example.game.TransportMode
 import com.example.game.TruckBuildConfig
+import com.example.game.TruckSegment
+import com.example.game.VehicleCompatibility
 import com.example.game.VehiclePhysics
 import com.example.game.WorldCatalog
 import com.example.game.formatCompact
@@ -109,6 +111,7 @@ import com.example.ui.components.TruckBlueprintStage
 import com.example.ui.components.VEHICLE_LIVERY_DETAILS
 import com.example.ui.components.resolveLiveryAccent
 import com.example.ui.components.studioRenderFor
+import com.example.ui.components.studioRenderForModel
 import com.example.ui.theme.CriticalCoral
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HighwayAmber
@@ -193,13 +196,41 @@ fun DealershipScreen(
         return
     }
 
-    val brands = remember(division) { WorldCatalog.manufacturers.filter { it.mode == division } }
-    val activeBrand = brands.firstOrNull { it.id == uiState.selectedManufacturerId } ?: brands.first()
-    val brandModels = remember(division, activeBrand.id) {
-        WorldCatalog.templates.filter { it.mode == division && it.manufacturerId == activeBrand.id }
+    var selectedSegment by remember(division) { mutableStateOf(TruckSegment.EUROPE) }
+    val segmentCounts = remember {
+        TruckSegment.entries.associateWith { seg ->
+            WorldCatalog.templates.count { it.mode == TransportMode.ROAD && it.segment == seg }
+        }
     }
-    var selectedModelIdx by remember(activeBrand.id) { mutableIntStateOf(0) }
+    val allModeBrands = remember(division) { WorldCatalog.manufacturers.filter { it.mode == division } }
+    val brands = remember(division, selectedSegment, allModeBrands) {
+        if (division != TransportMode.ROAD) {
+            allModeBrands
+        } else {
+            val brandIdsInSeg = WorldCatalog.templates
+                .filter { it.mode == TransportMode.ROAD && it.segment == selectedSegment }
+                .map { it.manufacturerId }
+                .toSet()
+            allModeBrands.filter { it.id in brandIdsInSeg }.ifEmpty { allModeBrands }
+        }
+    }
+    val activeBrand = brands.firstOrNull { it.id == uiState.selectedManufacturerId } ?: brands.first()
+    val brandModels = remember(division, selectedSegment, activeBrand.id) {
+        if (division == TransportMode.ROAD) {
+            WorldCatalog.templates.filter {
+                it.mode == division && it.segment == selectedSegment && it.manufacturerId == activeBrand.id
+            }.ifEmpty {
+                WorldCatalog.templates.filter { it.mode == division && it.manufacturerId == activeBrand.id }
+            }
+        } else {
+            WorldCatalog.templates.filter { it.mode == division && it.manufacturerId == activeBrand.id }
+        }
+    }
+    var selectedModelIdx by remember(activeBrand.id, selectedSegment) { mutableIntStateOf(0) }
     val activeModel = brandModels.getOrElse(selectedModelIdx) { brandModels.first() }
+    val hasCalibratedRig = remember(division) {
+        division == TransportMode.ROAD
+    }
 
     val ownedHubs = remember(uiState.unlockedHubCodes, division) {
         uiState.unlockedHubCodes
@@ -227,8 +258,7 @@ fun DealershipScreen(
     var activeConfigTab by remember(division) { mutableStateOf(DealerConfigTab.BUILD) }
     var powerSubTab by remember { mutableIntStateOf(0) } // 0 = Engine, 1 = Chassis, 2 = Fuel Tank
     var rigSubTab by remember { mutableIntStateOf(0) }   // 0 = Trailer, 1 = Cabin, 2 = Tires
-    var showRigBay by remember(division) { mutableStateOf(division == TransportMode.ROAD) }
-    var showAllEngines by remember(activeBrand.id) { mutableStateOf(false) }
+    var showRigBay by remember(division, activeModel.modelId) { mutableStateOf(hasCalibratedRig) }
     var showPlateDialog by remember { mutableStateOf(false) }
     var pendingPurchaseFinance by remember { mutableStateOf<Boolean?>(null) }
 
@@ -302,6 +332,8 @@ fun DealershipScreen(
                     config = buildConfig,
                     specs = liveSpecs,
                     manufacturerId = activeBrand.id,
+                    modelId = activeModel.modelId,
+                    isElectric = activeModel.isElectric,
                     platePreview = platePreview,
                     isGovRegistered = false,
                     onPlateClick = { showPlateDialog = true },
@@ -322,9 +354,9 @@ fun DealershipScreen(
                     },
                     label = "showroom_3d_stage",
                     modifier = Modifier.fillMaxSize(),
-                ) { (brandId, _) ->
+                ) { (_, _) ->
                     MeridianAsyncImage(
-                        modelRes = studioRenderFor(brandId, division),
+                        modelRes = studioRenderForModel(activeModel),
                         contentDescription = activeModel.modelName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -508,12 +540,17 @@ fun DealershipScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         modifier = Modifier
-                                            .width(12.dp)
+                                            .width(14.dp)
                                             .height(16.dp)
-                                            .background(Color(0xFF1D4ED8)),
+                                            .background(if (activeModel.isElectric) Color(0xFF059669) else Color(0xFF1D4ED8)),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text("EU", color = Color.White, fontSize = 5.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text(
+                                            text = if (activeModel.isElectric) "EV" else activeModel.segment.badgeCode.take(2),
+                                            color = Color.White,
+                                            fontSize = 5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
                                     }
                                     Text(
                                         text = platePreview,
@@ -612,6 +649,76 @@ fun DealershipScreen(
         }
         HorizontalDivider(color = ShowroomHairline)
 
+        // === 1C. REGIONAL & ELECTRIC FLEET SEGMENT STRIP (10 EU · 10 US · 5 ASIA · 5 EV) ===
+        if (division == TransportMode.ROAD) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF060B13))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TruckSegment.entries.forEach { seg ->
+                    val active = seg == selectedSegment
+                    val count = segmentCounts[seg] ?: 0
+                    val segBg by animateColorAsState(
+                        targetValue = if (active) seg.accent.copy(alpha = 0.20f) else Color(0xFF0C1320),
+                        animationSpec = tween(160),
+                        label = "seg_bg_${seg.name}",
+                    )
+                    Surface(
+                        onClick = {
+                            selectedSegment = seg
+                            selectedModelIdx = 0
+                            val firstBrandInSeg = WorldCatalog.templates
+                                .firstOrNull { it.mode == TransportMode.ROAD && it.segment == seg }
+                                ?.manufacturerId
+                            if (firstBrandInSeg != null) {
+                                onSelectManufacturer(firstBrandInSeg)
+                            }
+                        },
+                        shape = RoundedCornerShape(100.dp),
+                        color = segBg,
+                        border = BorderStroke(1.dp, if (active) seg.accent else ShowroomHairline),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("dealer_segment_${seg.name.lowercase(Locale.US)}"),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                text = seg.shortLabel,
+                                style = MonoSmall.copy(
+                                    color = if (active) InkWhite else InkSecondary,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    letterSpacing = 0.5.sp,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = "$count",
+                                style = MonoSmall.copy(
+                                    color = if (active) seg.accent else InkMuted,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = ShowroomHairline)
+        }
+
         // === 2. CLEAN OEM BRAND & MODEL RIBBON ===
         Row(
             modifier = Modifier
@@ -686,6 +793,18 @@ fun DealershipScreen(
                         .removePrefix("Mercedes ")
                         .removePrefix("Scania ")
                         .removePrefix("MAN ")
+                        .removePrefix("Freightliner ")
+                        .removePrefix("Kenworth ")
+                        .removePrefix("Peterbilt ")
+                        .removePrefix("Mack ")
+                        .removePrefix("Western Star ")
+                        .removePrefix("Mitsubishi Fuso ")
+                        .removePrefix("Fuso ")
+                        .removePrefix("Hino ")
+                        .removePrefix("Isuzu ")
+                        .removePrefix("UD ")
+                        .removePrefix("Sinotruk ")
+                        .removePrefix("Tesla ")
                     Surface(
                         onClick = { selectedModelIdx = idx },
                         shape = RoundedCornerShape(7.dp),
@@ -726,15 +845,15 @@ fun DealershipScreen(
         val spdDiff = (liveSpecs.cruiseSpeedKmh - stockSpecs.cruiseSpeedKmh).roundToInt()
         val rngDiff = liveSpecs.maxRangeKm - stockSpecs.maxRangeKm
 
-        val specItems = remember(liveSpecs, stockSpecs, buildConfig, division, accent) {
+        val specItems = remember(liveSpecs, stockSpecs, buildConfig, division, accent, activeModel.isElectric) {
             if (division == TransportMode.ROAD) {
                 listOf(
                     ShowroomSpecItem(
-                        label = "POWER",
+                        label = if (activeModel.isElectric || buildConfig.engine.isElectric) "E-DRIVE" else "POWER",
                         value = "${liveSpecs.horsepower} HP",
                         sub = "${liveSpecs.torqueNm} Nm",
                         fraction = liveSpecs.horsepower.toFloat() / maxHp.toFloat(),
-                        accent = HighwayAmber,
+                        accent = if (activeModel.isElectric || buildConfig.engine.isElectric) SignalEmerald else HighwayAmber,
                     ),
                     ShowroomSpecItem(
                         label = "PAYLOAD",
@@ -748,18 +867,24 @@ fun DealershipScreen(
                     ShowroomSpecItem(
                         label = "CRUISE",
                         value = "${liveSpecs.cruiseSpeedKmh.toInt()} km/h",
-                        sub = "${"%.2f".format(liveSpecs.fuelBurnPerKm)} L",
+                        sub = if (activeModel.isElectric || buildConfig.engine.isElectric) "CO₂ ZERO" else "${"%.2f".format(liveSpecs.fuelBurnPerKm)} L",
                         fraction = (liveSpecs.cruiseSpeedKmh / maxSpeed).toFloat(),
                         accent = SignalEmerald,
                         delta = if (spdDiff != 0) "${if (spdDiff > 0) "+" else ""}$spdDiff" else null,
                         deltaPositive = spdDiff >= 0,
                     ),
                     ShowroomSpecItem(
-                        label = "RANGE",
+                        label = if (activeModel.isElectric || buildConfig.engine.isElectric) "EV RANGE" else "RANGE",
                         value = "${liveSpecs.maxRangeKm} km",
-                        sub = buildConfig.tank.shortLabel,
+                        sub = if (activeModel.isElectric || buildConfig.engine.isElectric) {
+                            when (buildConfig.tank) {
+                                TankOption.TANK_600 -> "STD PACK"
+                                TankOption.TANK_1000 -> "LR PACK"
+                                TankOption.TANK_1450 -> "MAX PACK"
+                            }
+                        } else buildConfig.tank.shortLabel,
                         fraction = (liveSpecs.maxRangeKm.toDouble() / maxRange).toFloat(),
-                        accent = MaritimeCyan,
+                        accent = if (activeModel.isElectric || buildConfig.engine.isElectric) SignalEmerald else MaritimeCyan,
                         delta = if (rngDiff != 0) "${if (rngDiff > 0) "+" else ""}$rngDiff" else null,
                         deltaPositive = rngDiff >= 0,
                     ),
@@ -839,12 +964,22 @@ fun DealershipScreen(
                     ) {
                         if (division == TransportMode.ROAD) {
                             item {
+                                val isEvBuild = activeModel.isElectric || buildConfig.engine.isElectric
+                                val packSummary = if (isEvBuild) {
+                                    when (buildConfig.tank) {
+                                        TankOption.TANK_600 -> "550 kWh pack"
+                                        TankOption.TANK_1000 -> "780 kWh pack"
+                                        TankOption.TANK_1450 -> "980 kWh pack"
+                                    }
+                                } else {
+                                    "${buildConfig.tank.liters}L tank"
+                                }
                                 StudioOptionRow(
-                                    eyebrow = "POWERTRAIN & AXLES",
+                                    eyebrow = if (isEvBuild) "E-DRIVE & AXLES" else "POWERTRAIN & AXLES",
                                     title = "${buildConfig.engine.displayName} · ${buildConfig.chassis.shortLabel}",
-                                    specLine = "${liveSpecs.horsepower} HP · GCW ${liveSpecs.gcwTons.toInt()}t · ${buildConfig.tank.liters}L tank",
+                                    specLine = "${liveSpecs.horsepower} HP · GCW ${liveSpecs.gcwTons.toInt()}t · $packSummary",
                                     priceTag = "EDIT",
-                                    accent = HighwayAmber,
+                                    accent = if (isEvBuild) SignalEmerald else HighwayAmber,
                                     selected = false,
                                     thumbnailRes = MediaLibrary.Parts.forEngine(buildConfig.engine).previewRes,
                                     onClick = {
@@ -931,19 +1066,22 @@ fun DealershipScreen(
 
                 DealerConfigTab.POWER -> {
                     Column(modifier = Modifier.fillMaxSize()) {
+                        val isEvPower = activeModel.isElectric || buildConfig.engine.isElectric
                         StudioSubSectionPills(
-                            labels = listOf("Engine", "Chassis", "Fuel Tank"),
+                            labels = listOf(if (isEvPower) "E-Drive" else "Engine", "Chassis", if (isEvPower) "Battery" else "Fuel Tank"),
                             selectedIdx = powerSubTab,
                             accent = when (powerSubTab) {
-                                0 -> HighwayAmber
+                                0 -> if (isEvPower) SignalEmerald else HighwayAmber
                                 1 -> MaritimeCyan
-                                else -> HighwayAmber
+                                else -> if (isEvPower) SignalEmerald else HighwayAmber
                             },
                             onSelect = { powerSubTab = it },
                         )
                         when (powerSubTab) {
                             0 -> {
-                                val engines = if (showAllEngines) EngineOption.entries else EngineOption.forBrand(activeBrand.id)
+                                val engines = remember(activeModel.modelId, activeBrand.id, activeModel.isElectric) {
+                                    VehicleCompatibility.enginesFor(activeModel.modelId, activeBrand.id, activeModel.isElectric)
+                                }
                                 LazyColumn(
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -951,67 +1089,129 @@ fun DealershipScreen(
                                 ) {
                                     items(engines, key = { it.name }) { eng ->
                                         val spdSign = if (eng.speedBonusKmh >= 0) "+" else ""
+                                        val displLabel = if (eng.isElectric) "Electric eAxle" else "${eng.displacementL}L"
                                         StudioOptionRow(
                                             eyebrow = "${eng.shortLabel} · ${eng.euroStandard}",
                                             title = eng.displayName,
-                                            specLine = "${eng.torqueNm} Nm · ${eng.displacementL}L · Spd $spdSign${eng.speedBonusKmh.toInt()} km/h",
+                                            specLine = "${eng.torqueNm} Nm · $displLabel · Spd $spdSign${eng.speedBonusKmh.toInt()} km/h",
                                             priceTag = if (eng.cost == 0.0) "BASE" else "+$${formatCompact(eng.cost)}",
-                                            accent = HighwayAmber,
+                                            accent = if (eng.isElectric) SignalEmerald else HighwayAmber,
                                             selected = buildConfig.engine == eng,
                                             thumbnailRes = MediaLibrary.Parts.forEngine(eng).previewRes,
                                             testTag = "dealer_engine_${eng.name.lowercase(Locale.US)}",
-                                            onClick = { buildConfig = buildConfig.copy(engine = eng) },
+                                            onClick = {
+                                                val safeEq = if (VehicleCompatibility.trailerLockReason(buildConfig.equipmentType, buildConfig.chassis, eng) != null) {
+                                                    activeModel.defaultEquipment.takeIf {
+                                                        VehicleCompatibility.trailerLockReason(it, buildConfig.chassis, eng) == null
+                                                    } ?: EquipmentType.CURTAINSIDER
+                                                } else {
+                                                    buildConfig.equipmentType
+                                                }
+                                                buildConfig = buildConfig.copy(engine = eng, equipmentType = safeEq)
+                                            },
                                         )
                                     }
-                                    item(key = "toggle_all_engines") {
+                                    item(key = "oem_specialty_badge") {
                                         StudioOptionRow(
-                                            eyebrow = "CROSS-OEM ENGINE POOL",
-                                            title = if (showAllEngines) "Filter to ${activeBrand.name} Factory Engines" else "Show All 8 Cross-Brand Engines",
-                                            specLine = if (showAllEngines) "Factory OEM specs only" else "Unlock V8 & heavy-haul blocks",
-                                            priceTag = if (showAllEngines) "FILTER" else "+ALL",
-                                            accent = MaritimeCyan,
-                                            selected = showAllEngines,
-                                            onClick = { showAllEngines = !showAllEngines },
+                                            eyebrow = "OEM CERTIFIED SPEC",
+                                            title = VehicleCompatibility.specialtyTag(activeModel.modelId),
+                                            specLine = if (isEvPower) {
+                                                "Factory zero-emission e-drive & HV frame only — no diesel swaps"
+                                            } else {
+                                                "Authentic ${activeBrand.name} powertrain pool only — no cross-brand swaps"
+                                            },
+                                            priceTag = "FACTORY",
+                                            accent = if (isEvPower) SignalEmerald else MaritimeCyan,
+                                            selected = false,
+                                            enabled = false,
+                                            onClick = {},
                                         )
                                     }
                                 }
                             }
                             1 -> {
+                                val chassisOptions = remember(activeModel.modelId) {
+                                    VehicleCompatibility.chassisFor(activeModel.modelId)
+                                }
                                 LazyColumn(
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    items(ChassisConfig.entries, key = { it.name }) { ch ->
+                                    items(chassisOptions, key = { it.name }) { ch ->
                                         StudioOptionRow(
-                                            eyebrow = "${ch.shortLabel} · ${ch.axles} AXLES (${ch.drivenAxles} DRIVEN)",
-                                            title = ch.displayName,
+                                            eyebrow = if (isEvPower) {
+                                                "${ch.shortLabel} EV FRAME · ${ch.axles} AXLES (${ch.drivenAxles} DRIVEN)"
+                                            } else {
+                                                "${ch.shortLabel} · ${ch.axles} AXLES (${ch.drivenAxles} DRIVEN)"
+                                            },
+                                            title = if (isEvPower) "${ch.shortLabel} Electric Frame" else ch.displayName,
                                             specLine = "GCW ${ch.gcwLimitTons.toInt()}t · +${ch.payloadBonusTons.toInt()}t · Wear ${(ch.wearFactor * 100).roundToInt()}% · Grip ${ch.tractionRating}",
                                             priceTag = if (ch.cost == 0.0) "BASE" else "+$${formatCompact(ch.cost)}",
-                                            accent = ch.accent,
+                                            accent = if (isEvPower) SignalEmerald else ch.accent,
                                             selected = buildConfig.chassis == ch,
-                                            thumbnailRes = MediaLibrary.Parts.forChassis(ch).previewRes,
+                                            thumbnailRes = MediaLibrary.Parts.forChassis(ch, isElectric = isEvPower).previewRes,
                                             testTag = "dealer_chassis_${ch.name.lowercase(Locale.US)}",
-                                            onClick = { buildConfig = buildConfig.copy(chassis = ch) },
+                                            onClick = {
+                                                val safeEq = if (VehicleCompatibility.trailerLockReason(buildConfig.equipmentType, ch, buildConfig.engine) != null) {
+                                                    activeModel.defaultEquipment.takeIf {
+                                                        VehicleCompatibility.trailerLockReason(it, ch, buildConfig.engine) == null
+                                                    } ?: EquipmentType.CURTAINSIDER
+                                                } else {
+                                                    buildConfig.equipmentType
+                                                }
+                                                buildConfig = buildConfig.copy(chassis = ch, equipmentType = safeEq)
+                                            },
                                         )
                                     }
                                 }
                             }
                             else -> {
+                                val tankOptions = remember(activeModel.modelId, isEvPower) {
+                                    VehicleCompatibility.tanksFor(activeModel.modelId, isElectric = isEvPower)
+                                }
                                 LazyColumn(
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    items(TankOption.entries, key = { it.name }) { tnk ->
+                                    items(tankOptions, key = { it.name }) { tnk ->
+                                        val isEvPack = isEvPower
+                                        val eyebrow = if (isEvPack) {
+                                            when (tnk) {
+                                                TankOption.TANK_600 -> "STD PACK · 550 KWH LFP"
+                                                TankOption.TANK_1000 -> "LR PACK · 780 KWH NMC"
+                                                TankOption.TANK_1450 -> "MAX PACK · 980 KWH MCS"
+                                            }
+                                        } else {
+                                            "FUEL RESERVE · ${tnk.liters} LITERS"
+                                        }
+                                        val title = if (isEvPack) {
+                                            when (tnk) {
+                                                TankOption.TANK_600 -> "550 kWh Regional Battery Pack"
+                                                TankOption.TANK_1000 -> "780 kWh Long-Range Battery Pack"
+                                                TankOption.TANK_1450 -> "980 kWh Max-Range MCS Pack"
+                                            }
+                                        } else {
+                                            tnk.displayName
+                                        }
+                                        val note = if (isEvPack) {
+                                            when (tnk) {
+                                                TankOption.TANK_600 -> "Lightweight urban & regional pack optimizing legal payload capacity."
+                                                TankOption.TANK_1000 -> "Balanced multi-module underframe pack for interstate corridor runs."
+                                                TankOption.TANK_1450 -> "High-density 1000V megawatt-charge pack delivering maximum zero-emission range."
+                                            }
+                                        } else {
+                                            tnk.engineeringNote
+                                        }
                                         StudioOptionRow(
-                                            eyebrow = "FUEL RESERVE · ${tnk.liters} LITERS",
-                                            title = tnk.displayName,
-                                            specLine = tnk.engineeringNote,
+                                            eyebrow = eyebrow,
+                                            title = title,
+                                            specLine = note,
                                             priceTag = if (tnk.cost == 0.0) "BASE" else "+$${formatCompact(tnk.cost)}",
-                                            accent = HighwayAmber,
+                                            accent = if (isEvPack) SignalEmerald else HighwayAmber,
                                             selected = buildConfig.tank == tnk,
-                                            thumbnailRes = MediaLibrary.Parts.forTank(tnk).previewRes,
+                                            thumbnailRes = MediaLibrary.Parts.forTank(tnk, isElectric = isEvPack).previewRes,
                                             testTag = "dealer_tank_${tnk.name.lowercase(Locale.US)}",
                                             onClick = { buildConfig = buildConfig.copy(tank = tnk) },
                                         )
@@ -1044,28 +1244,41 @@ fun DealershipScreen(
                                     items(EquipmentType.forMode(TransportMode.ROAD), key = { it.name }) { eq ->
                                         val spec = RealTrailerCatalog.specFor(eq)
                                         val trSprite = RigSpriteLibrary.resolveTrailer(eq)
+                                        val lockReason = VehicleCompatibility.trailerLockReason(eq, buildConfig.chassis, buildConfig.engine)
                                         StudioOptionRow(
                                             eyebrow = "${eq.shortLabel} · ${spec?.axleSpec ?: "3-Axle"}",
                                             title = spec?.oemName ?: eq.displayName,
-                                            specLine = "${"%.2f".format(eq.rateBonus)}× rate · Tare ${spec?.tareTons ?: 6.8}t · ${eq.tagline}",
-                                            priceTag = "$${formatCompact(spec?.trailerPrice ?: 34_000.0)}",
-                                            accent = eq.accent,
+                                            specLine = if (lockReason != null) {
+                                                "$lockReason · ${"%.2f".format(eq.rateBonus)}× rate"
+                                            } else {
+                                                "${"%.2f".format(eq.rateBonus)}× rate · Tare ${spec?.tareTons ?: 6.8}t · ${eq.tagline}"
+                                            },
+                                            priceTag = if (lockReason != null) "LOCKED" else "$${formatCompact(spec?.trailerPrice ?: 34_000.0)}",
+                                            accent = if (lockReason != null) Color(0xFF64748B) else eq.accent,
                                             selected = buildConfig.equipmentType == eq,
+                                            enabled = lockReason == null,
                                             thumbnailRes = trSprite?.drawableRes,
                                             thumbnailFit = true,
                                             testTag = "dealer_trailer_${eq.name.lowercase(Locale.US)}",
-                                            onClick = { buildConfig = buildConfig.copy(equipmentType = eq) },
+                                            onClick = {
+                                                if (lockReason == null) {
+                                                    buildConfig = buildConfig.copy(equipmentType = eq)
+                                                }
+                                            },
                                         )
                                     }
                                 }
                             }
                             1 -> {
+                                val cabinOptions = remember(activeModel.modelId) {
+                                    VehicleCompatibility.cabinsFor(activeModel.modelId)
+                                }
                                 LazyColumn(
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    items(CabinOption.entries, key = { it.name }) { cab ->
+                                    items(cabinOptions, key = { it.name }) { cab ->
                                         StudioOptionRow(
                                             eyebrow = "SLEEPER CAB · ${cab.sleeperBunks} BUNK",
                                             title = cab.displayName,

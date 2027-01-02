@@ -51,6 +51,15 @@ fun resolveLiveryAccent(liveryIndex: Int, fallbackBrandAccent: Color? = null): C
 fun studioRenderFor(manufacturerId: String?, mode: TransportMode): Int =
     MediaLibrary.Trucks.studioDrawable(manufacturerId, mode)
 
+@DrawableRes
+fun studioRenderForModel(template: com.example.game.FleetTemplate): Int =
+    MediaLibrary.Trucks.studioDrawableForModel(
+        modelId = template.modelId,
+        manufacturerId = template.manufacturerId,
+        mode = template.mode,
+        isElectric = template.isElectric,
+    )
+
 /**
  * Interactive Modular Rig Bay Stage.
  * Replaces the legacy 2D vector drawing with real photorealistic side-profile bare tractor heads
@@ -62,6 +71,8 @@ fun TruckBlueprintStage(
     config: TruckBuildConfig,
     specs: ComputedVehicleSpecs,
     manufacturerId: String,
+    modelId: String? = null,
+    isElectric: Boolean = false,
     platePreview: String,
     isGovRegistered: Boolean = false,
     onPlateClick: (() -> Unit)? = null,
@@ -73,6 +84,8 @@ fun TruckBlueprintStage(
         config = config,
         specs = specs,
         manufacturerId = manufacturerId,
+        modelId = modelId,
+        isElectric = isElectric,
         platePreview = platePreview,
         isGovRegistered = isGovRegistered,
         onPlateClick = onPlateClick,

@@ -45,6 +45,17 @@ fun ManufacturerLogoBadge(
         "mercedes" -> Color(0xFFE2E8F0)
         "scania" -> Color(0xFFEF4444)
         "man" -> Color(0xFFF59E0B)
+        "freightliner" -> Color(0xFF94A3B8)
+        "kenworth" -> Color(0xFFEF4444)
+        "peterbilt" -> Color(0xFFDC2626)
+        "mack" -> Color(0xFFF59E0B)
+        "western_star" -> Color(0xFF38BDF8)
+        "fuso" -> Color(0xFFEF4444)
+        "hino" -> Color(0xFFF97316)
+        "isuzu" -> Color(0xFFDC2626)
+        "ud_trucks" -> Color(0xFFCBD5E1)
+        "sinotruk" -> Color(0xFFFBBF24)
+        "tesla" -> Color(0xFF10B981)
         "maersk_yard", "maersk" -> Color(0xFF38BDF8)
         "hyundai_marine" -> Color(0xFF10B981)
         "boeing_cargo" -> Color(0xFF3B82F6)
@@ -57,6 +68,10 @@ fun ManufacturerLogoBadge(
         "mercedes" -> Color(0xFF11161F)
         "scania" -> Color(0xFF0B1836)
         "man" -> Color(0xFF181C24)
+        "peterbilt", "kenworth", "fuso", "isuzu" -> Color(0xFF2B0B0E)
+        "mack", "sinotruk" -> Color(0xFF261A08)
+        "tesla" -> Color(0xFF07221B)
+        "western_star", "freightliner" -> Color(0xFF0C1A2E)
         else -> Color(0xFF0D1726)
     }
     val bgBot = Color(0xFF050810)
@@ -65,6 +80,17 @@ fun ManufacturerLogoBadge(
         "mercedes" -> "Mercedes-Benz logo"
         "scania" -> "Scania logo"
         "man" -> "MAN Truck & Bus logo"
+        "freightliner" -> "Freightliner logo"
+        "kenworth" -> "Kenworth logo"
+        "peterbilt" -> "Peterbilt logo"
+        "mack" -> "Mack Trucks logo"
+        "western_star" -> "Western Star logo"
+        "fuso" -> "Mitsubishi Fuso logo"
+        "hino" -> "Hino Motors logo"
+        "isuzu" -> "Isuzu logo"
+        "ud_trucks" -> "UD Trucks logo"
+        "sinotruk" -> "Sinotruk logo"
+        "tesla" -> "Tesla Semi logo"
         else -> "Manufacturer logo"
     }
 
@@ -260,6 +286,158 @@ fun ManufacturerLogoBadge(
                         strokeWidth = strokeW,
                         cap = StrokeCap.Round,
                     )
+                }
+
+                "freightliner" -> {
+                    val strokeW = (r * 0.16f).coerceAtLeast(1.2f)
+                    val shield = Path().apply {
+                        moveTo(cx, cy - r * 0.72f)
+                        lineTo(cx + r * 0.78f, cy - r * 0.25f)
+                        lineTo(cx + r * 0.56f, cy + r * 0.62f)
+                        lineTo(cx, cy + r * 0.80f)
+                        lineTo(cx - r * 0.56f, cy + r * 0.62f)
+                        lineTo(cx - r * 0.78f, cy - r * 0.25f)
+                        close()
+                    }
+                    drawPath(shield, color = Color(0xFFCBD5E1), style = Stroke(width = strokeW, join = StrokeJoin.Round))
+                    drawLine(Color.White, Offset(cx - r * 0.45f, cy - r * 0.08f), Offset(cx + r * 0.45f, cy - r * 0.08f), strokeW * 1.15f, StrokeCap.Round)
+                    drawLine(Color(0xFF94A3B8), Offset(cx - r * 0.30f, cy + r * 0.26f), Offset(cx + r * 0.30f, cy + r * 0.26f), strokeW, StrokeCap.Round)
+                }
+
+                "kenworth" -> {
+                    val strokeW = (r * 0.20f).coerceAtLeast(1.4f)
+                    drawCircle(color = Color(0xFFB91C1C), radius = r * 0.78f, center = Offset(cx, cy))
+                    drawLine(Color.White, Offset(cx - r * 0.30f, cy - r * 0.46f), Offset(cx - r * 0.30f, cy + r * 0.46f), strokeW, StrokeCap.Round)
+                    drawLine(Color.White, Offset(cx + r * 0.32f, cy - r * 0.44f), Offset(cx - r * 0.22f, cy), strokeW, StrokeCap.Round)
+                    drawLine(Color.White, Offset(cx - r * 0.22f, cy), Offset(cx + r * 0.34f, cy + r * 0.46f), strokeW, StrokeCap.Round)
+                }
+
+                "peterbilt" -> {
+                    val strokeW = (r * 0.14f).coerceAtLeast(1.1f)
+                    drawOval(
+                        color = Color(0xFFDC2626),
+                        topLeft = Offset(cx - r * 0.92f, cy - r * 0.56f),
+                        size = Size(r * 1.84f, r * 1.12f),
+                    )
+                    drawOval(
+                        color = Color(0xFFF1F5F9),
+                        topLeft = Offset(cx - r * 0.92f, cy - r * 0.56f),
+                        size = Size(r * 1.84f, r * 1.12f),
+                        style = Stroke(width = strokeW),
+                    )
+                    drawLine(Color.White, Offset(cx - r * 0.48f, cy), Offset(cx + r * 0.48f, cy), strokeW * 1.3f, StrokeCap.Round)
+                }
+
+                "mack" -> {
+                    val strokeW = (r * 0.16f).coerceAtLeast(1.2f)
+                    drawRoundRect(
+                        color = Color(0xFFF59E0B),
+                        topLeft = Offset(cx - r * 0.68f, cy - r * 0.62f),
+                        size = Size(r * 1.36f, r * 1.24f),
+                        cornerRadius = CornerRadius(r * 0.26f, r * 0.26f),
+                        style = Stroke(width = strokeW),
+                    )
+                    val m = Path().apply {
+                        moveTo(cx - r * 0.42f, cy + r * 0.32f)
+                        lineTo(cx - r * 0.42f, cy - r * 0.26f)
+                        lineTo(cx, cy + r * 0.12f)
+                        lineTo(cx + r * 0.42f, cy - r * 0.26f)
+                        lineTo(cx + r * 0.42f, cy + r * 0.32f)
+                    }
+                    drawPath(m, color = Color(0xFFFDE68A), style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+
+                "western_star" -> {
+                    val star = Path()
+                    for (k in 0 until 10) {
+                        val a = (-90.0 + k * 36.0) * PI / 180.0
+                        val rad = if (k % 2 == 0) r * 0.84f else r * 0.36f
+                        val px = cx + (cos(a) * rad).toFloat()
+                        val py = cy + (sin(a) * rad).toFloat()
+                        if (k == 0) star.moveTo(px, py) else star.lineTo(px, py)
+                    }
+                    star.close()
+                    drawPath(star, color = Color(0xFFF8FAFC))
+                    drawCircle(color = Color(0xFF38BDF8), radius = r * 0.18f, center = Offset(cx, cy))
+                }
+
+                "fuso" -> {
+                    // Iconic triple diamond emblem
+                    val d = r * 0.34f
+                    val offsets = listOf(
+                        Offset(cx, cy - d * 0.96f),
+                        Offset(cx - d * 0.88f, cy + d * 0.56f),
+                        Offset(cx + d * 0.88f, cy + d * 0.56f),
+                    )
+                    offsets.forEach { o ->
+                        val diamond = Path().apply {
+                            moveTo(o.x, o.y - d * 0.65f)
+                            lineTo(o.x + d * 0.56f, o.y)
+                            lineTo(o.x, o.y + d * 0.65f)
+                            lineTo(o.x - d * 0.56f, o.y)
+                            close()
+                        }
+                        drawPath(diamond, color = Color(0xFFEF4444))
+                    }
+                }
+
+                "hino" -> {
+                    val strokeW = (r * 0.17f).coerceAtLeast(1.3f)
+                    drawOval(
+                        color = Color(0xFFF97316),
+                        topLeft = Offset(cx - r * 0.88f, cy - r * 0.58f),
+                        size = Size(r * 1.76f, r * 1.16f),
+                        style = Stroke(width = strokeW),
+                    )
+                    drawLine(Color.White, Offset(cx - r * 0.36f, cy - r * 0.34f), Offset(cx - r * 0.36f, cy + r * 0.34f), strokeW, StrokeCap.Round)
+                    drawLine(Color.White, Offset(cx + r * 0.36f, cy - r * 0.34f), Offset(cx + r * 0.36f, cy + r * 0.34f), strokeW, StrokeCap.Round)
+                    drawLine(Color.White, Offset(cx - r * 0.36f, cy), Offset(cx + r * 0.36f, cy), strokeW, StrokeCap.Round)
+                }
+
+                "isuzu" -> {
+                    val strokeW = (r * 0.22f).coerceAtLeast(1.5f)
+                    drawLine(Color(0xFFEF4444), Offset(cx - r * 0.34f, cy - r * 0.58f), Offset(cx - r * 0.34f, cy + r * 0.58f), strokeW, StrokeCap.Round)
+                    drawLine(Color(0xFFF8FAFC), Offset(cx + r * 0.34f, cy - r * 0.58f), Offset(cx + r * 0.34f, cy + r * 0.58f), strokeW, StrokeCap.Round)
+                }
+
+                "ud_trucks" -> {
+                    val strokeW = (r * 0.15f).coerceAtLeast(1.2f)
+                    drawCircle(color = Color(0xFFE2E8F0), radius = r * 0.82f, center = Offset(cx, cy), style = Stroke(width = strokeW))
+                    drawCircle(color = Color(0xFFCBD5E1), radius = r * 0.42f, center = Offset(cx, cy), style = Stroke(width = strokeW))
+                    drawCircle(color = Color(0xFFF8FAFC), radius = r * 0.16f, center = Offset(cx, cy))
+                }
+
+                "sinotruk" -> {
+                    val strokeW = (r * 0.15f).coerceAtLeast(1.2f)
+                    val tri = Path().apply {
+                        moveTo(cx, cy - r * 0.72f)
+                        lineTo(cx + r * 0.76f, cy + r * 0.56f)
+                        lineTo(cx - r * 0.76f, cy + r * 0.56f)
+                        close()
+                    }
+                    drawPath(tri, color = Color(0xFFFBBF24), style = Stroke(width = strokeW, join = StrokeJoin.Round))
+                    drawLine(Color.White, Offset(cx, cy - r * 0.34f), Offset(cx, cy + r * 0.36f), strokeW, StrokeCap.Round)
+                }
+
+                "tesla" -> {
+                    val strokeW = (r * 0.17f).coerceAtLeast(1.3f)
+                    // Sleek electric T crest with curved brow bar
+                    drawArc(
+                        color = Color(0xFF10B981),
+                        startAngle = 210f,
+                        sweepAngle = 120f,
+                        useCenter = false,
+                        topLeft = Offset(cx - r * 0.88f, cy - r * 0.62f),
+                        size = Size(r * 1.76f, r * 0.90f),
+                        style = Stroke(width = strokeW * 1.15f, cap = StrokeCap.Round),
+                    )
+                    val stem = Path().apply {
+                        moveTo(cx - r * 0.24f, cy - r * 0.24f)
+                        lineTo(cx + r * 0.24f, cy - r * 0.24f)
+                        lineTo(cx, cy + r * 0.72f)
+                        close()
+                    }
+                    drawPath(stem, color = Color(0xFFE2E8F0))
                 }
 
                 "maersk_yard", "maersk" -> {

@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,20 +13,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Grass
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -35,6 +39,8 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.CargoType
@@ -70,8 +77,10 @@ import com.example.ui.components.ConfirmSpendDialog
 import com.example.ui.components.GameActionButton
 import com.example.ui.components.GameSectionStrip
 import com.example.ui.components.GameSteelButton
+import com.example.ui.components.JobTypeIconBadge
 import com.example.ui.components.RouteTrackGraphic
 import com.example.ui.components.SpendDetailLine
+import com.example.ui.components.equipmentTypeIcon
 import com.example.ui.components.gameCockpitBackground
 import com.example.ui.theme.CriticalCoral
 import com.example.ui.theme.HairlineBorder
@@ -182,9 +191,9 @@ fun ContractsScreen(
         uiState.divisionContracts
             .filter { c ->
                 val isCorridor = "${c.originCode}_${c.destCode}" in openedKeys
-                val hasCompatibleRigInFleet = divFleet.any { it.resolvedEquipment.canHaul(c.equipmentType) }
+                val hasCompatibleRigInFleet = divFleet.any { it.canHaul(c.equipmentType) }
                 val hasReadyCompatibleAtOrigin = readyUnits.any {
-                    it.currentHubCode == c.originCode && it.resolvedEquipment.canHaul(c.equipmentType)
+                    it.currentHubCode == c.originCode && it.canHaul(c.equipmentType)
                 }
                 val hubOk = hubFilter == "ALL" || c.originCode == hubFilter
                 val eqOk = equipmentFilter == null || c.equipmentType == equipmentFilter
@@ -319,138 +328,284 @@ fun ContractsScreen(
             return@Column
         }
 
-        // Operational Filter Chips
-        Row(
+        // Drop-down Filter & Sort Console
+        var filterMenuOpen by remember { mutableStateOf(false) }
+        var rigMenuOpen by remember { mutableStateOf(false) }
+        var hubMenuOpen by remember { mutableStateOf(false) }
+        var sortMenuOpen by remember { mutableStateOf(false) }
+
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color(0xFF070D19))
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            DispatchFilter.entries.forEach { f ->
-                val sel = f == activeFilter
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (sel) activeDiv.accent.copy(alpha = 0.22f) else Color(0xFF0F1B30))
-                        .border(1.dp, if (sel) activeDiv.accent else HairlineBorder, RoundedCornerShape(8.dp))
-                        .clickable { activeFilter = f }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .testTag("dispatch_filter_${f.name.lowercase()}"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = f.label,
-                        style = MonoSmall.copy(
-                            color = if (sel) activeDiv.accent else InkWhite,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 9.5.sp,
-                        ),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // 1. Operational Filter Dropdown
+                Box(modifier = Modifier.weight(1f)) {
+                    JobsDropdownTrigger(
+                        label = "FILTER",
+                        valueText = activeFilter.label,
+                        leadingIcon = Icons.Rounded.FilterList,
+                        accent = if (activeFilter != DispatchFilter.ALL) activeDiv.accent else InkSecondary,
+                        isHighlighted = activeFilter != DispatchFilter.ALL,
+                        testTag = "dispatch_filter_dropdown",
+                        onClick = { filterMenuOpen = true },
                     )
+                    DropdownMenu(
+                        expanded = filterMenuOpen,
+                        onDismissRequest = { filterMenuOpen = false },
+                        containerColor = Color(0xFF0E192D),
+                    ) {
+                        DispatchFilter.entries.forEach { f ->
+                            val selected = f == activeFilter
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = f.label,
+                                        style = MonoSmall.copy(
+                                            color = if (selected) activeDiv.accent else InkWhite,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 11.sp,
+                                        ),
+                                    )
+                                },
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = activeDiv.accent,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    activeFilter = f
+                                    filterMenuOpen = false
+                                },
+                                modifier = Modifier.testTag("dispatch_filter_${f.name.lowercase()}"),
+                            )
+                        }
+                    }
+                }
+
+                // 2. Trailer / Rig Equipment Dropdown
+                Box(modifier = Modifier.weight(1f)) {
+                    val eqSel = equipmentFilter
+                    JobsDropdownTrigger(
+                        label = "TRAILER / RIG",
+                        valueText = eqSel?.shortLabel ?: "ALL RIGS",
+                        leadingIcon = eqSel?.let { equipmentTypeIcon(it) } ?: Icons.Rounded.LocalShipping,
+                        accent = eqSel?.accent ?: InkSecondary,
+                        isHighlighted = eqSel != null,
+                        testTag = "dispatch_rig_dropdown",
+                        onClick = { rigMenuOpen = true },
+                    )
+                    DropdownMenu(
+                        expanded = rigMenuOpen,
+                        onDismissRequest = { rigMenuOpen = false },
+                        containerColor = Color(0xFF0E192D),
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "ALL RIGS",
+                                    style = MonoSmall.copy(
+                                        color = if (equipmentFilter == null) activeDiv.accent else InkWhite,
+                                        fontWeight = if (equipmentFilter == null) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 11.sp,
+                                    ),
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocalShipping,
+                                    contentDescription = null,
+                                    tint = if (equipmentFilter == null) activeDiv.accent else InkMuted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            trailingIcon = if (equipmentFilter == null) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = activeDiv.accent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                equipmentFilter = null
+                                rigMenuOpen = false
+                            },
+                        )
+                        divEquipmentTypes.forEach { eq ->
+                            val selected = equipmentFilter == eq
+                            val hasRig = divFleet.any { it.canHaul(eq) }
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = eq.displayName,
+                                            style = MonoSmall.copy(
+                                                color = if (selected) eq.accent else if (hasRig) InkWhite else InkMuted,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                fontSize = 11.sp,
+                                            ),
+                                        )
+                                        if (hasRig) {
+                                            Text(
+                                                text = "OWNED IN FLEET",
+                                                style = MonoSmall.copy(color = SignalEmerald, fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                                            )
+                                        }
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = equipmentTypeIcon(eq),
+                                        contentDescription = null,
+                                        tint = if (selected || hasRig) eq.accent else InkMuted,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = eq.accent,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    equipmentFilter = eq
+                                    rigMenuOpen = false
+                                },
+                            )
+                        }
+                    }
                 }
             }
-        }
 
-        // Equipment / Trailer Rig Filter Strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF060B15))
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val allEqSel = equipmentFilter == null
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(if (allEqSel) Color(0xFF1F3456) else Color(0xFF0C1526))
-                    .border(1.dp, if (allEqSel) StrongBorder else HairlineBorder, RoundedCornerShape(7.dp))
-                    .clickable { equipmentFilter = null }
-                    .padding(horizontal = 9.dp, vertical = 5.dp),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "ALL RIGS",
-                    style = MonoSmall.copy(color = if (allEqSel) InkWhite else InkMuted, fontWeight = FontWeight.Bold, fontSize = 8.5.sp),
-                )
-            }
-            divEquipmentTypes.forEach { eq ->
-                val sel = equipmentFilter == eq
-                val hasRig = divFleet.any { it.resolvedEquipment.canHaul(eq) }
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (sel) eq.accent.copy(alpha = 0.24f) else Color(0xFF0C1526))
-                        .border(1.dp, if (sel) eq.accent else if (hasRig) eq.accent.copy(alpha = 0.35f) else HairlineBorder, RoundedCornerShape(7.dp))
-                        .clickable { equipmentFilter = if (sel) null else eq }
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = eq.shortLabel,
-                        style = MonoSmall.copy(
-                            color = if (sel) eq.accent else if (hasRig) InkWhite else InkMuted,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 8.5.sp,
-                        ),
+                // 3. Origin Hub Dropdown
+                Box(modifier = Modifier.weight(1f)) {
+                    val hubDisplay = if (hubFilter == "ALL") {
+                        "ALL HUBS"
+                    } else {
+                        val hubName = WorldCatalog.hubsByCode[hubFilter]?.name
+                        if (hubName != null) "$hubFilter • $hubName" else hubFilter
+                    }
+                    JobsDropdownTrigger(
+                        label = "ORIGIN",
+                        valueText = hubDisplay,
+                        leadingIcon = Icons.Rounded.LocationOn,
+                        accent = if (hubFilter != "ALL") MaritimeCyan else InkSecondary,
+                        isHighlighted = hubFilter != "ALL",
+                        testTag = "dispatch_hub_filter",
+                        onClick = { hubMenuOpen = true },
                     )
+                    DropdownMenu(
+                        expanded = hubMenuOpen,
+                        onDismissRequest = { hubMenuOpen = false },
+                        containerColor = Color(0xFF0E192D),
+                    ) {
+                        allHubCodes.forEach { code ->
+                            val selected = hubFilter == code
+                            val label = if (code == "ALL") {
+                                "ALL HUBS"
+                            } else {
+                                val name = WorldCatalog.hubsByCode[code]?.name
+                                if (name != null) "$code • $name" else code
+                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = label,
+                                        style = MonoSmall.copy(
+                                            color = if (selected) MaritimeCyan else InkWhite,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 11.sp,
+                                        ),
+                                    )
+                                },
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = MaritimeCyan,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    hubFilter = code
+                                    hubMenuOpen = false
+                                },
+                            )
+                        }
+                    }
                 }
-            }
-        }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF070D19))
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Origin Hub Filter cycle
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(Color(0xFF101D33))
-                    .border(1.dp, StrongBorder, RoundedCornerShape(7.dp))
-                    .clickable {
-                        val next = (allHubCodes.indexOf(hubFilter) + 1) % allHubCodes.size
-                        hubFilter = allHubCodes[next]
+                // 4. Sort By Dropdown
+                Box(modifier = Modifier.weight(1f)) {
+                    JobsDropdownTrigger(
+                        label = "SORT BY",
+                        valueText = sortBy.label,
+                        leadingIcon = Icons.Rounded.SwapVert,
+                        accent = activeDiv.accent,
+                        isHighlighted = true,
+                        testTag = "dispatch_sort_button",
+                        onClick = { sortMenuOpen = true },
+                    )
+                    DropdownMenu(
+                        expanded = sortMenuOpen,
+                        onDismissRequest = { sortMenuOpen = false },
+                        containerColor = Color(0xFF0E192D),
+                    ) {
+                        DispatchSort.entries.forEach { s ->
+                            val selected = s == sortBy
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = s.label,
+                                        style = MonoSmall.copy(
+                                            color = if (selected) activeDiv.accent else InkWhite,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 11.sp,
+                                        ),
+                                    )
+                                },
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = activeDiv.accent,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    sortBy = s
+                                    sortMenuOpen = false
+                                },
+                            )
+                        }
                     }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("dispatch_hub_filter"),
-            ) {
-                Text("ORIGIN:", style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp))
-                Text(hubFilter, style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
-            }
-
-            // Sort toggle
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(Color(0xFF101D33))
-                    .border(1.dp, activeDiv.accent.copy(alpha = 0.5f), RoundedCornerShape(7.dp))
-                    .clickable {
-                        val vals = DispatchSort.entries
-                        sortBy = vals[(vals.indexOf(sortBy) + 1) % vals.size]
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("dispatch_sort_button"),
-            ) {
-                Icon(Icons.Rounded.SwapVert, contentDescription = "Sort manifests", tint = activeDiv.accent, modifier = Modifier.size(14.dp))
-                Text("SORT: ${sortBy.label}", style = MonoSmall.copy(color = activeDiv.accent, fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
+                }
             }
         }
 
@@ -494,10 +649,10 @@ fun ContractsScreen(
                 contentPadding = PaddingValues(bottom = 18.dp),
             ) {
                 itemsIndexed(displayed, key = { _, c -> c.id }) { idx, contract ->
-                    val compatibleReady = readyUnits.filter { it.resolvedEquipment.canHaul(contract.equipmentType) }
+                    val compatibleReady = readyUnits.filter { it.canHaul(contract.equipmentType) }
                     val atOriginCompatible = compatibleReady.count { it.currentHubCode == contract.originCode }
                     val otherCompatible = compatibleReady.count { it.currentHubCode != contract.originCode }
-                    val fleetHasRig = divFleet.any { it.resolvedEquipment.canHaul(contract.equipmentType) }
+                    val fleetHasRig = divFleet.any { it.canHaul(contract.equipmentType) }
                     val isCorridor = "${contract.originCode}_${contract.destCode}" in openedKeys
                     val estNet = estimatedNet(contract)
                     ManifestRow(
@@ -596,9 +751,19 @@ private fun LiveBidBoardSection(
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        JobTypeIconBadge(
+                            equipmentType = auc.equipmentType,
+                            cargoType = auc.cargoType,
+                            productName = auc.cargoName,
+                            iconSize = 24.dp,
+                            showLabel = true,
+                            modifier = Modifier
+                                .width(58.dp)
+                                .height(54.dp),
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "${auc.originName} → ${auc.destName}",
@@ -606,10 +771,14 @@ private fun LiveBidBoardSection(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = InkWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = "${auc.cargoName} • ${auc.equipmentType.shortLabel} • ${auc.distanceKm.toInt()} km • ${auc.weightTons.toInt()}t",
                                 style = MonoSmall.copy(color = InkMuted, fontSize = 8.5.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Surface(
@@ -751,7 +920,19 @@ private fun ManifestRow(
                 .height(86.dp)
                 .background(beaconColor),
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
+
+        JobTypeIconBadge(
+            equipmentType = contract.equipmentType,
+            cargoType = contract.cargo,
+            productName = contract.productName,
+            iconSize = 30.dp,
+            showLabel = true,
+            modifier = Modifier
+                .width(64.dp)
+                .height(74.dp),
+        )
+        Spacer(Modifier.width(10.dp))
 
         Column(
             modifier = Modifier.weight(1f),
@@ -913,3 +1094,64 @@ private fun cargoIcon(cargo: CargoType): ImageVector = when (cargo) {
     CargoType.AGRI_BULK -> Icons.Rounded.Grass
     CargoType.GENERAL -> Icons.Rounded.Inventory2
 }
+
+@Composable
+private fun JobsDropdownTrigger(
+    label: String,
+    valueText: String,
+    leadingIcon: ImageVector,
+    accent: Color,
+    isHighlighted: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (isHighlighted) Color(0xFF102038) else Color(0xFF0D1729))
+            .border(
+                width = 1.dp,
+                color = if (isHighlighted) accent.copy(alpha = 0.65f) else HairlineBorder,
+                shape = RoundedCornerShape(9.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .testTag(testTag),
+    ) {
+        Icon(
+            imageVector = leadingIcon,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(15.dp),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = label,
+                style = MonoSmall.copy(color = InkMuted, fontSize = 7.5.sp, letterSpacing = 0.5.sp),
+                maxLines = 1,
+            )
+            Text(
+                text = valueText,
+                style = MonoSmall.copy(
+                    color = if (isHighlighted) accent else InkWhite,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ArrowDropDown,
+            contentDescription = "Select $label",
+            tint = if (isHighlighted) accent else InkSecondary,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+

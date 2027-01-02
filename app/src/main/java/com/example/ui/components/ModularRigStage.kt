@@ -110,6 +110,8 @@ fun ModularRigStage(
     config: TruckBuildConfig,
     specs: ComputedVehicleSpecs,
     manufacturerId: String,
+    modelId: String? = null,
+    isElectric: Boolean = false,
     platePreview: String,
     isGovRegistered: Boolean = false,
     onPlateClick: (() -> Unit)? = null,
@@ -122,7 +124,9 @@ fun ModularRigStage(
     var isDetached by remember { mutableStateOf(initialDetached) }
     var showCadOverlay by remember { mutableStateOf(false) }
 
-    val headSprite = remember(manufacturerId) { RigSpriteLibrary.resolveHead(manufacturerId) }
+    val headSprite = remember(modelId, manufacturerId, isElectric) {
+        RigSpriteLibrary.resolveHeadForModel(modelId, manufacturerId, isElectric)
+    }
     val targetTrailerSprite = remember(config.equipmentType) {
         RigSpriteLibrary.resolveTrailer(config.equipmentType)
     }
@@ -172,7 +176,7 @@ fun ModularRigStage(
 
     // Real Metallic Cab Paint & Spray-Booth Clearcoat Sweep States
     val paintedHeadBmp = rememberPaintedHeadBitmap(
-        manufacturerId = headSprite.manufacturerId,
+        rigKey = headSprite.rigKey,
         drawableRes = headSprite.drawableRes,
         liveryIndex = config.liveryIndex,
     )
@@ -229,7 +233,16 @@ fun ModularRigStage(
             tankLengthAnim.snapTo(targetLen)
             return@LaunchedEffect
         }
-        swapCallout = "${config.tank.shortLabel} · ${config.tank.displayName.uppercase()}" to HighwayAmber
+        val packLabel = if (isElectric || headSprite.isElectric || config.engine.isElectric) {
+            when (config.tank) {
+                TankOption.TANK_600 -> "STD PACK · 550 KWH BATTERY"
+                TankOption.TANK_1000 -> "LR PACK · 780 KWH BATTERY"
+                TankOption.TANK_1450 -> "MAX PACK · 980 KWH BATTERY"
+            }
+        } else {
+            "${config.tank.shortLabel} · ${config.tank.displayName.uppercase()}"
+        }
+        swapCallout = packLabel to (if (isElectric || headSprite.isElectric) SignalEmerald else HighwayAmber)
         launch { MeridianAudioManager.playSfx(GameSfx.WRENCH_INSTALL) }
         launch {
             tankLengthAnim.animateTo(
@@ -475,9 +488,11 @@ fun ModularRigStage(
         label = "rig_camera_framing",
     )
 
-    // Continuous alive studio telemetry: HP-scaled diesel idle micro-vibration + CAD wind tunnel phase
+    // Continuous alive studio telemetry: HP-scaled diesel idle micro-vibration (minimal silent hum for EV)
+    val isEvActive = isElectric || headSprite.isElectric || config.engine.isElectric
     val idleTargetAmp by animateFloatAsState(
         targetValue = when {
+            isEvActive -> 0.14f
             config.engine.hp >= 750 -> 0.85f
             config.engine.hp >= 640 -> 0.72f
             config.engine.hp >= 520 -> 0.58f
@@ -487,6 +502,7 @@ fun ModularRigStage(
         label = "diesel_idle_amp",
     )
     val idleCycleMs = when {
+        isEvActive -> 360
         config.engine.hp >= 750 -> 130
         config.engine.hp >= 640 -> 155
         config.engine.hp >= 520 -> 185
@@ -889,7 +905,8 @@ fun ModularRigStage(
                     fourthAxleProgress = fourthAxleProgress.value,
                     tankOption = config.tank,
                     accentColor = animLivery,
-                    isDarkStyleFrame = headSprite.manufacturerId == "man",
+                    isDarkStyleFrame = headSprite.rigKey == "man",
+                    isElectric = isEvActive,
                 )
                 drawChassisAxleOverlay(
                     anchors = headSprite.chassisAnchors,
@@ -939,15 +956,17 @@ fun ModularRigStage(
                     exhaustPuffProgress = exhaustPuffProgress.value,
                     engineXrayAlpha = engineXrayAlpha.value,
                     isEngineUpgrade = isEngineUpgrade,
+                    hasBakedExhaustStacks = headSprite.hasBakedExhaustStacks,
                 )
 
                 // Spray-booth clearcoat shimmer sweep across newly painted cab sheetmetal
                 val sweep = paintSweepProgress.value
                 if (sweep > 0.01f && sweep < 0.99f) {
-                    val cabLeft = headLeftPx + headW * 0.55f + stretchPx
+                    val cabStartFrac = headSprite.cabBackXFraction.coerceIn(0.35f, 0.72f)
+                    val cabLeft = headLeftPx + headW * cabStartFrac + stretchPx
                     val cabTop = headTopPx + idleBobPx + suspensionPx + headH * 0.08f
-                    val cabW = headW * 0.43f
-                    val cabH = headH * 0.66f
+                    val cabW = headW * (0.99f - cabStartFrac)
+                    val cabH = headH * 0.68f
                     val bandCenterX = cabLeft + cabW * (sweep * 1.4f - 0.2f)
                     val bandHalfW = cabW * 0.26f
                     drawRect(

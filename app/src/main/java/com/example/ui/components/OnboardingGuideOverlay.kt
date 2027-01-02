@@ -27,14 +27,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.LocalShipping
-import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -84,39 +82,25 @@ private val guideSteps = listOf(
         hint = "Your fleet runs continuously in 3× live time. Tap any moving vehicle on the map for live GPS telemetry & engine audio.",
         targetLabel = "MAP TAB",
         accent = SignalEmerald,
-        icon = Icons.Rounded.Public,
+        icon = Icons.Rounded.Explore,
     ),
     GuideStepInfo(
         title = "CARGO CONTRACTS",
         hint = "Dispatch idle units on eligible loads along your opened corridors. Every terminal enforces real cargo restrictions.",
-        targetLabel = "LOADS TAB",
+        targetLabel = "JOBS TAB",
         accent = HighwayAmber,
-        icon = Icons.Rounded.Inventory2,
+        icon = Icons.Rounded.Assignment,
     ),
     GuideStepInfo(
-        title = "FLEET GARAGE",
-        hint = "Perform Check A/D maintenance, customize liveries, track profit per unit, or visit manufacturers to expand.",
-        targetLabel = "FLEET TAB",
+        title = "HQ DEPOT",
+        hint = "Manage your fleet, maintenance book, workshop liveries, Terminals & Hubs marketplace, Finance ledger, and Permits.",
+        targetLabel = "HQ DEPOT TAB",
         accent = HighwayAmber,
-        icon = Icons.Rounded.LocalShipping,
+        icon = Icons.Rounded.Warehouse,
     ),
     GuideStepInfo(
-        title = "HUBS & ROUTES",
-        hint = "Select your region, upgrade starter depots, buy premium mega-hubs like Rotterdam, and inspect route profit before opening.",
-        targetLabel = "HUBS TAB",
-        accent = MaritimeCyan,
-        icon = Icons.Rounded.Hub,
-    ),
-    GuideStepInfo(
-        title = "TREASURY LEDGER",
-        hint = "Monitor net worth, P&L breakdown, diesel & Jet-A fuel markets, and credit loans across all divisions.",
-        targetLabel = "LEDGER TAB",
-        accent = SignalEmerald,
-        icon = Icons.Rounded.Assessment,
-    ),
-    GuideStepInfo(
-        title = "COMPANY PROFILE",
-        hint = "Tap your emblem at the top-left anytime to switch between Road, Sea & Air divisions, toggle audio, or replay this guide.",
+        title = "COMPANY PROFILE & AWARDS",
+        hint = "Tap your emblem at the top-left to customize your company, switch divisions, claim Achievements & Awards, or adjust audio.",
         targetLabel = "TOP-LEFT BADGE",
         accent = MaritimeCyan,
         icon = Icons.Rounded.Badge,

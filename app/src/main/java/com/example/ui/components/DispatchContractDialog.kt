@@ -106,7 +106,7 @@ fun DispatchContractDialog(
 ) {
     val compatibleDivisionUnits = remember(uiState.divisionFleet, contract.mode, contract.equipmentType) {
         uiState.divisionFleet.filter { unit ->
-            unit.mode == contract.mode && unit.resolvedEquipment.canHaul(contract.equipmentType)
+            unit.canHaul(contract.equipmentType)
         }
     }
 
@@ -215,10 +215,20 @@ fun DispatchContractDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    JobTypeIconBadge(
+                        equipmentType = contract.equipmentType,
+                        cargoType = contract.cargo,
+                        productName = contract.productName,
+                        iconSize = 28.dp,
+                        showLabel = true,
+                        modifier = Modifier
+                            .width(58.dp)
+                            .height(56.dp),
+                    )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -315,14 +325,14 @@ fun DispatchContractDialog(
                             Icon(Icons.Rounded.LocalShipping, contentDescription = null, tint = eqAccent, modifier = Modifier.size(26.dp))
                         }
                         Text(
-                            text = "NO COMPATIBLE ${contract.equipmentType.shortLabel} RIG",
+                            text = "NO MATCHING ${contract.equipmentType.shortLabel} TRAILER",
                             fontFamily = SpaceGroteskFont,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.5.sp,
                             color = InkWhite,
                         )
                         Text(
-                            text = "This load requires ${contract.equipmentType.displayName}. Purchase a matching unit in the Showroom or refit an existing vehicle in Fleet.",
+                            text = "This load strictly requires ${contract.equipmentType.displayName}. Attach a matching trailer in Fleet or buy one in the Showroom.",
                             style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary),
                         )
                         Spacer(Modifier.height(4.dp))

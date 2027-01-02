@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.LazyRow
@@ -34,6 +35,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -81,6 +83,7 @@ import com.example.audio.AmbientScene
 import com.example.audio.GameSfx
 import com.example.audio.MeridianAudioManager
 import com.example.audio.MusicTrack
+import com.example.game.AchievementsCatalog
 import com.example.game.CompanyLogoCatalog
 import com.example.game.MeridianUiState
 import com.example.game.MeridianViewModel
@@ -95,6 +98,7 @@ import com.example.ui.components.RadialArcGauge
 import com.example.ui.components.gameCockpitBackground
 import com.example.ui.theme.CriticalCoral
 import com.example.ui.theme.ElevatedCard
+import com.example.ui.theme.GoldHighlight
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HighwayAmber
 import com.example.ui.theme.InkDark
@@ -117,6 +121,7 @@ fun CompanyProfileScreen(
     onSelectDivision: (TransportMode) -> Unit,
     onSelectCompanyLogo: (Int) -> Unit = {},
     onRenameCompany: (String) -> Unit = {},
+    onOpenAchievements: () -> Unit = {},
     onToggleSound: () -> Unit,
     onToggleMusic: () -> Unit = {},
     onToggleAmbient: () -> Unit = {},
@@ -461,6 +466,97 @@ fun CompanyProfileScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // HONORS & ACHIEVEMENTS PORTAL CARD
+            val totalTiersCleared = remember(uiState.claimedAchievementTiers) {
+                uiState.claimedAchievementTiers.values.sum()
+            }
+            val claimedBadges = uiState.claimedAchievementBadges.size
+            val readyHonors = uiState.claimableAchievementsCount
+            Surface(
+                onClick = onOpenAchievements,
+                shape = RoundedCornerShape(16.dp),
+                color = SlateSurface,
+                border = BorderStroke(
+                    width = if (readyHonors > 0) 1.4.dp else 1.dp,
+                    color = if (readyHonors > 0) GoldHighlight.copy(alpha = 0.8f) else GoldHighlight.copy(alpha = 0.35f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 18.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("profile_open_achievements_button"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    GoldHighlight.copy(alpha = 0.14f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        )
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(GoldHighlight.copy(alpha = 0.18f))
+                            .border(1.dp, GoldHighlight.copy(alpha = 0.55f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EmojiEvents,
+                            contentDescription = "Honours & Achievements",
+                            tint = GoldHighlight,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Honours & Achievements",
+                            fontFamily = SpaceGroteskFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = InkWhite,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "$totalTiersCleared tiers cleared • $claimedBadges/${AchievementsCatalog.totalBadgeCount} badges",
+                            style = MonoSmall.copy(color = InkSecondary, fontSize = 9.5.sp),
+                            maxLines = 1,
+                        )
+                    }
+                    if (readyHonors > 0) {
+                        Text(
+                            text = "$readyHonors READY",
+                            style = MonoSmall.copy(
+                                color = InkDark,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 9.5.sp,
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(GoldHighlight)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "Open Achievements",
+                        tint = GoldHighlight,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
 

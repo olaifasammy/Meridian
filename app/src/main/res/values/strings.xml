@@ -2,8 +2,6 @@
     <string name="app_name">Meridian</string>
     <string name="tagline">GLOBAL FREIGHT &amp; FLEET COMMAND</string>
     <string name="nav_dispatch">Map</string>
-    <string name="nav_contracts">Loads</string>
-    <string name="nav_fleet">Fleet</string>
-    <string name="nav_hubs">Hubs</string>
-    <string name="nav_finance">Ledger</string>
+    <string name="nav_contracts">Jobs</string>
+    <string name="nav_fleet">HQ Depot</string>
 </resources>

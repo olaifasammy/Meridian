@@ -1,12 +1,15 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
@@ -46,6 +48,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -59,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,7 +75,7 @@ import com.example.game.UnitStatus
 import com.example.game.WorldCatalog
 import com.example.game.formatCompact
 import com.example.ui.theme.CriticalCoral
-import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.GoldHighlight
 import com.example.ui.theme.HighwayAmber
 import com.example.ui.theme.InkDark
 import com.example.ui.theme.InkMuted
@@ -80,7 +84,6 @@ import com.example.ui.theme.InkWhite
 import com.example.ui.theme.MaritimeCyan
 import com.example.ui.theme.MonoMedium
 import com.example.ui.theme.MonoSmall
-import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.SignalEmerald
 import com.example.ui.theme.SpaceGroteskFont
 import com.example.ui.theme.StrongBorder
@@ -92,9 +95,9 @@ import kotlin.math.sin
 private const val JOBS_PER_PAGE = 4
 
 /**
- * Modern native mobile game slide-out drawer docked to the right edge of the Home Map screen.
- * Displays active jobs across the fleet with simple pagination, rich icons, and inline expandable
- * live telemetry when tapping any job row.
+ * Classy Obsidian-Atelier slide-out drawer docked to the right edge of the Home Map screen.
+ * Displays live dispatched jobs with executive transit summary, route corridor track,
+ * animated progress indicators, and an expandable live telemetry instrument deck.
  */
 @Composable
 fun ActiveJobsSideDrawer(
@@ -112,9 +115,18 @@ fun ActiveJobsSideDrawer(
     val totalPages = ((jobs.size + JOBS_PER_PAGE - 1) / JOBS_PER_PAGE).coerceAtLeast(1)
     if (page >= totalPages) page = totalPages - 1
     val visibleJobs = jobs.drop(page * JOBS_PER_PAGE).take(JOBS_PER_PAGE)
+    val totalValueInTransit = remember(jobs) { jobs.sumOf { it.assignment?.payout ?: 0.0 } }
+    val delayedCount = remember(jobs) {
+        jobs.count {
+            it.status == UnitStatus.DELAYED ||
+                it.status == UnitStatus.BROKEN_DOWN ||
+                it.effectiveOperationalState == OperationalState.DELAYED
+        }
+    }
+    val onScheduleCount = (jobs.size - delayedCount).coerceAtLeast(0)
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Floating right-edge pull handle tab when drawer is closed
+        // Floating luxury glass handle docked on right edge when drawer is closed
         AnimatedVisibility(
             visible = !isOpen,
             enter = fadeIn() + slideInHorizontally(initialOffsetX = { it }),
@@ -123,54 +135,76 @@ fun ActiveJobsSideDrawer(
                 .align(Alignment.CenterEnd)
                 .padding(bottom = 24.dp),
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
+                    .clip(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color(0xEE10203A), Color(0xF5081120)),
+                            listOf(Color(0xF00D1729), Color(0xFA060B15)),
                         ),
                     )
                     .border(
                         width = 1.dp,
-                        color = activeAccent.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                        brush = Brush.verticalGradient(
+                            listOf(activeAccent.copy(alpha = 0.78f), ShowroomHairlineStrong, activeAccent.copy(alpha = 0.45f)),
+                        ),
+                        shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp),
                     )
                     .clickable { onToggleOpen(true) }
-                    .padding(horizontal = 9.dp, vertical = 14.dp)
+                    .padding(start = 10.dp, end = 8.dp, top = 14.dp, bottom = 14.dp)
                     .testTag("active_jobs_drawer_tab"),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Radar,
-                    contentDescription = "Open active jobs drawer",
-                    tint = activeAccent,
-                    modifier = Modifier.size(18.dp),
-                )
+                // Vertical glowing accent reed
                 Box(
                     modifier = Modifier
-                        .size(20.dp)
+                        .width(3.dp)
+                        .height(44.dp)
                         .clip(CircleShape)
-                        .background(activeAccent),
-                    contentAlignment = Alignment.Center,
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(activeAccent, activeAccent.copy(alpha = 0.35f)),
+                            ),
+                        ),
+                )
+                Spacer(Modifier.width(7.dp))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Radar,
+                        contentDescription = "Open active jobs drawer",
+                        tint = activeAccent,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(21.dp)
+                            .clip(CircleShape)
+                            .background(activeAccent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "${jobs.size}",
+                            style = MonoSmall.copy(
+                                color = InkDark,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                            ),
+                        )
+                    }
                     Text(
-                        text = "${jobs.size}",
+                        text = "JOBS",
                         style = MonoSmall.copy(
-                            color = InkDark,
+                            color = InkSecondary,
+                            fontSize = 7.5.sp,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
+                            letterSpacing = 0.8.sp,
                         ),
                     )
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    contentDescription = null,
-                    tint = InkWhite.copy(alpha = 0.75f),
-                    modifier = Modifier.size(16.dp),
-                )
             }
         }
 
@@ -184,7 +218,7 @@ fun ActiveJobsSideDrawer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x6602050B))
+                    .background(Color(0x7A02050B))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -193,73 +227,87 @@ fun ActiveJobsSideDrawer(
             )
         }
 
-        // Sleek Game-Console Slide-Out Drawer Panel
+        // Classy Obsidian-Atelier Slide-Out Drawer Panel
         AnimatedVisibility(
             visible = isOpen,
-            enter = slideInHorizontally(initialOffsetX = { it }),
-            exit = slideOutHorizontally(targetOffsetX = { it }),
+            enter = slideInHorizontally(
+                initialOffsetX = { it },
+                animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f),
+            ) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .width(296.dp),
+                .width(316.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = 64.dp, bottom = 10.dp)
-                    .clip(RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
+                    .clip(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color(0xF50F1E36),
-                            0.45f to Color(0xFA091222),
-                            1.0f to Color(0xFC050A14),
+                            0.0f to Color(0xFA0C1423),
+                            0.45f to Color(0xFC070C16),
+                            1.0f to Color(0xFF04070D),
                         ),
                     )
                     .border(
                         width = 1.dp,
-                        color = activeAccent.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp),
+                        brush = Brush.verticalGradient(
+                            listOf(activeAccent.copy(alpha = 0.65f), ShowroomHairlineStrong, activeAccent.copy(alpha = 0.30f)),
+                        ),
+                        shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
                     ),
             ) {
-                // Header
+                // Editorial Header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 8.dp),
+                        .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(activeAccent.copy(alpha = 0.2f))
-                                .border(1.dp, activeAccent.copy(alpha = 0.6f), RoundedCornerShape(9.dp)),
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(activeAccent.copy(alpha = 0.25f), activeAccent.copy(alpha = 0.08f)),
+                                    ),
+                                )
+                                .border(1.dp, activeAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Radar,
                                 contentDescription = null,
                                 tint = activeAccent,
-                                modifier = Modifier.size(17.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
-                                text = "ACTIVE JOBS",
+                                text = "ACTIVE DISPATCH",
                                 fontFamily = SpaceGroteskFont,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                letterSpacing = 1.sp,
+                                fontSize = 14.5.sp,
+                                letterSpacing = 1.1.sp,
                                 color = InkWhite,
                             )
                             Text(
-                                text = "${jobs.size} DISPATCHED",
-                                style = MonoSmall.copy(color = activeAccent, fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                text = if (jobs.isEmpty()) "STANDBY" else "${jobs.size} LIVE CORRIDORS",
+                                style = MonoSmall.copy(
+                                    color = activeAccent,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.7.sp,
+                                ),
                             )
                         }
                     }
@@ -267,41 +315,91 @@ fun ActiveJobsSideDrawer(
                         onClick = { onToggleOpen(false) },
                         modifier = Modifier.testTag("active_jobs_close_button"),
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close jobs drawer", tint = InkSecondary)
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(ShowroomElevated)
+                                .border(1.dp, ShowroomHairlineStrong, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close jobs drawer",
+                                tint = InkSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
 
-                HorizontalDivider(color = activeAccent.copy(alpha = 0.28f), thickness = 1.dp)
+                // Executive Summary Bar
+                if (jobs.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                            .padding(bottom = 10.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ShowroomSurface)
+                            .border(1.dp, ShowroomHairline, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DrawerSummaryMetric("ON TIME", "$onScheduleCount/${jobs.size}", SignalEmerald)
+                        Box(Modifier.width(1.dp).height(20.dp).background(ShowroomHairline))
+                        DrawerSummaryMetric("IN TRANSIT", "$${formatCompact(totalValueInTransit)}", GoldHighlight)
+                        Box(Modifier.width(1.dp).height(20.dp).background(ShowroomHairline))
+                        DrawerSummaryMetric(
+                            "ALERTS",
+                            "$delayedCount",
+                            if (delayedCount > 0) CriticalCoral else InkMuted,
+                        )
+                    }
+                }
 
-                // Paginated Jobs List
+                HorizontalDivider(color = ShowroomHairline, thickness = 1.dp)
+
+                // Paginated Classy Job Cards
                 if (jobs.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(20.dp),
+                            .padding(24.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Inventory2,
-                                contentDescription = null,
-                                tint = InkMuted,
-                                modifier = Modifier.size(34.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(CircleShape)
+                                    .background(ShowroomElevated)
+                                    .border(1.dp, ShowroomHairlineStrong, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Inventory2,
+                                    contentDescription = null,
+                                    tint = activeAccent,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
                             Text(
-                                text = "NO ACTIVE RUNS",
+                                text = "NO ACTIVE DISPATCHES",
                                 fontFamily = SpaceGroteskFont,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = InkWhite.copy(alpha = 0.8f),
+                                fontSize = 13.5.sp,
+                                letterSpacing = 0.8.sp,
+                                color = InkWhite,
                             )
                             Text(
-                                text = "Assign a contract from the Loads tab to track live telemetry here.",
-                                style = MaterialTheme.typography.bodySmall.copy(color = InkMuted),
+                                text = "Assign a freight contract from the Jobs board to monitor live route telemetry here.",
+                                style = MaterialTheme.typography.bodySmall.copy(color = InkMuted, fontSize = 11.5.sp),
                             )
                         }
                     }
@@ -309,11 +407,13 @@ fun ActiveJobsSideDrawer(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
                     ) {
-                        visibleJobs.forEachIndexed { idx, unit ->
+                        visibleJobs.forEach { unit ->
                             val isExpanded = expandedUnitId == unit.id
-                            DrawerJobRow(
+                            DrawerJobCard(
                                 unit = unit,
                                 expanded = isExpanded,
                                 onToggle = {
@@ -327,19 +427,18 @@ fun ActiveJobsSideDrawer(
                                     onToggleOpen(false)
                                     onOpenGpsInspector(unit.id)
                                 },
-                                altBg = idx % 2 == 1,
                             )
-                            HorizontalDivider(color = HairlineBorder.copy(alpha = 0.6f), thickness = 1.dp)
                         }
                     }
                 }
 
-                // Clean Pagination Footer
-                HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                // Classy Pagination Footer
+                HorizontalDivider(color = ShowroomHairline, thickness = 1.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .background(ShowroomAbyss)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -348,30 +447,69 @@ fun ActiveJobsSideDrawer(
                         enabled = page > 0,
                         modifier = Modifier.testTag("jobs_page_prev"),
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = "Previous page",
-                            tint = if (page > 0) InkWhite else InkMuted.copy(alpha = 0.4f),
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(if (page > 0) ShowroomElevated else Color.Transparent)
+                                .border(1.dp, if (page > 0) ShowroomHairlineStrong else ShowroomHairline, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = "Previous page",
+                                tint = if (page > 0) InkWhite else InkMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(ShowroomElevated)
+                            .border(1.dp, ShowroomHairline, RoundedCornerShape(100.dp))
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = "PAGE ${page + 1}",
+                            style = MonoSmall.copy(
+                                color = activeAccent,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                            ),
+                        )
+                        Text(
+                            text = "/ $totalPages",
+                            style = MonoSmall.copy(
+                                color = InkMuted,
+                                fontSize = 10.sp,
+                            ),
                         )
                     }
-                    Text(
-                        text = "${page + 1} / $totalPages",
-                        style = MonoMedium.copy(
-                            color = activeAccent,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                        ),
-                    )
+
                     IconButton(
                         onClick = { if (page < totalPages - 1) page++ },
                         enabled = page < totalPages - 1,
                         modifier = Modifier.testTag("jobs_page_next"),
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = "Next page",
-                            tint = if (page < totalPages - 1) InkWhite else InkMuted.copy(alpha = 0.4f),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(if (page < totalPages - 1) ShowroomElevated else Color.Transparent)
+                                .border(1.dp, if (page < totalPages - 1) ShowroomHairlineStrong else ShowroomHairline, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = "Next page",
+                                tint = if (page < totalPages - 1) InkWhite else InkMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -380,13 +518,26 @@ fun ActiveJobsSideDrawer(
 }
 
 @Composable
-private fun DrawerJobRow(
+private fun DrawerSummaryMetric(label: String, value: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = label,
+            style = MonoSmall.copy(color = InkMuted, fontSize = 7.5.sp, letterSpacing = 0.6.sp),
+        )
+        Text(
+            text = value,
+            style = MonoSmall.copy(color = color, fontWeight = FontWeight.Bold, fontSize = 11.sp),
+        )
+    }
+}
+
+@Composable
+private fun DrawerJobCard(
     unit: FleetUnit,
     expanded: Boolean,
     onToggle: () -> Unit,
     onLocate: () -> Unit,
     onOpenGps: () -> Unit,
-    altBg: Boolean,
 ) {
     val asg = unit.assignment ?: return
     val opState = unit.effectiveOperationalState
@@ -406,200 +557,277 @@ private fun DrawerJobRow(
     val remainingKm = (asg.totalDistanceKm - asg.traveledKm).coerceAtLeast(0.0)
     val speedVal = unit.currentSpeedKmh
     val etaHours = remainingKm / speedVal.coerceAtLeast(1.0)
-    val etaText = if (!opState.isMoving || speedVal <= 0.5) opState.shortLabel else if (etaHours < 1.0) "${(etaHours * 60).toInt().coerceAtLeast(1)}m" else String.format(Locale.US, "%.1fh", etaHours)
+    val etaText = if (!opState.isMoving || speedVal <= 0.5) {
+        opState.shortLabel
+    } else if (etaHours < 1.0) {
+        "${(etaHours * 60).toInt().coerceAtLeast(1)}m"
+    } else {
+        String.format(Locale.US, "%.1fh", etaHours)
+    }
+    val progressAnim by animateFloatAsState(
+        targetValue = asg.progress.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
+        label = "drawer_prog_${unit.id}",
+    )
 
-    Column(
+    Surface(
+        shape = RoundedCornerShape(15.dp),
+        color = if (expanded) Color(0xFF131D2E) else ShowroomElevated,
+        border = BorderStroke(
+            width = if (expanded) 1.3.dp else 1.dp,
+            color = if (expanded) unit.mode.accent.copy(alpha = 0.72f) else ShowroomHairline,
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                when {
-                    expanded -> unit.mode.accent.copy(alpha = 0.11f)
-                    altBg -> Color(0x550C172B)
-                    else -> Color.Transparent
-                },
-            )
             .clickable(onClick = onToggle)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("drawer_job_${unit.callsign}"),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Card Top Row: Mode crest + Callsign/Status + Payout/ETA
             Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    JobTypeIconBadge(
+                        equipmentType = asg.equipmentType,
+                        cargoType = asg.cargo,
+                        productName = asg.displayProduct,
+                        iconSize = 24.dp,
+                        showLabel = false,
+                        modifier = Modifier
+                            .width(44.dp)
+                            .height(42.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = unit.callsign,
+                                style = MonoMedium.copy(
+                                    color = InkWhite,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                ),
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(statusColor.copy(alpha = 0.15f))
+                                    .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(statusColor),
+                                )
+                                Text(
+                                    text = opState.shortLabel,
+                                    style = MonoSmall.copy(
+                                        color = statusColor,
+                                        fontSize = 7.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                )
+                            }
+                        }
+                        Text(
+                            text = asg.displayProduct,
+                            style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary, fontSize = 10.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "+$${formatCompact(asg.payout)}",
+                        style = MonoSmall.copy(
+                            color = SignalEmerald,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp,
+                        ),
+                    )
+                    Text(
+                        text = "ETA $etaText",
+                        style = MonoSmall.copy(
+                            color = unit.mode.accent,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                }
+            }
+
+            // Editorial Route Track
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f),
             ) {
+                Text(
+                    text = asg.originCode,
+                    style = MonoSmall.copy(color = InkWhite, fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+                )
+                RouteTrackGraphic(
+                    accent = statusColor,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = asg.destCode,
+                    style = MonoSmall.copy(color = InkWhite, fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = "${(asg.progress * 100).toInt()}%",
+                    style = MonoSmall.copy(color = statusColor, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold),
+                )
+            }
+
+            // Smooth Gradient Progress Bar + Equipment Tag
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(unit.mode.accent.copy(alpha = 0.2f))
-                        .border(1.dp, unit.mode.accent.copy(alpha = 0.65f), RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .height(4.5.dp)
+                        .clip(CircleShape)
+                        .background(ShowroomAbyss),
                 ) {
-                    Icon(modeIcon, contentDescription = unit.mode.label, tint = unit.mode.accent, modifier = Modifier.size(16.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progressAnim.coerceAtLeast(0.02f))
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(statusColor.copy(alpha = 0.6f), statusColor),
+                                ),
+                            ),
+                    )
                 }
-                Column {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Text(
-                            text = unit.callsign,
-                            style = MonoMedium.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(statusColor),
-                        )
-                        Text(
-                            text = opState.shortLabel,
-                            style = MonoSmall.copy(color = statusColor, fontSize = 8.sp, fontWeight = FontWeight.Bold),
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(asg.originCode, style = MonoSmall.copy(color = InkSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold))
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = unit.mode.accent, modifier = Modifier.size(11.dp))
-                        Text(asg.destCode, style = MonoSmall.copy(color = InkSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold))
-                        Text(
-                            text = "• ${asg.equipmentType.shortLabel}",
-                            style = MonoSmall.copy(color = asg.equipmentType.accent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = asg.displayProduct,
-                        style = MaterialTheme.typography.bodySmall.copy(color = InkMuted, fontSize = 9.5.sp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = "${asg.equipmentType.shortLabel} • ${String.format(Locale.US, "%.0f", asg.payloadTons)}t",
+                        style = MonoSmall.copy(color = asg.equipmentType.accent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                        text = if (expanded) "HIDE TELEMETRY" else "TAP FOR TELEMETRY",
+                        style = MonoSmall.copy(color = InkMuted, fontSize = 8.sp, letterSpacing = 0.5.sp),
                     )
                 }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "$${formatCompact(asg.payout)}",
-                    style = MonoSmall.copy(color = SignalEmerald, fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
-                )
-                Text(
-                    text = "ETA $etaText",
-                    style = MonoSmall.copy(color = unit.mode.accent, fontSize = 9.sp),
-                )
-            }
-        }
 
-        // Thin live progress bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(ObsidianCanvas),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(asg.progress.coerceIn(0f, 1f))
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(statusColor),
-            )
-        }
-
-        // Expanded Live Telemetry Panel when user toggles the job!
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            val o = WorldCatalog.hubsByCode[asg.originCode]
-            val d = WorldCatalog.hubsByCode[asg.destCode]
-            val lat = if (o != null && d != null) o.lat + (d.lat - o.lat) * asg.progress else 51.9
-            val lon = if (o != null && d != null) o.lon + (d.lon - o.lon) * asg.progress else 4.5
-            val hdg = if (o != null && d != null) {
-                val lat1 = Math.toRadians(o.lat)
-                val lat2 = Math.toRadians(d.lat)
-                val dLon = Math.toRadians(d.lon - o.lon)
-                ((Math.toDegrees(atan2(sin(dLon) * cos(lat2), cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon))) + 360) % 360).toInt()
-            } else 0
-            val speedLabel = if (unit.mode == TransportMode.SEA) {
-                "${String.format(Locale.US, "%.1f", speedVal * 0.54)} kts ${unit.speedTrendSymbol}"
-            } else {
-                "${String.format(Locale.US, "%.0f", speedVal)} km/h ${unit.speedTrendSymbol}"
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0x99060C18))
-                    .border(1.dp, unit.mode.accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                    .padding(9.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
+            // Expanded Live Telemetry Instrument Deck
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    MiniTelItem(Icons.Rounded.Speed, "SPEED", speedLabel, unit.mode.accent)
-                    MiniTelItem(Icons.Rounded.CompassCalibration, "HDG", String.format(Locale.US, "%03d°", hdg), InkWhite)
-                    MiniTelItem(Icons.Rounded.Schedule, "LEFT", "${String.format(Locale.US, "%.0f", remainingKm)} km", MaritimeCyan)
+                val o = WorldCatalog.hubsByCode[asg.originCode]
+                val d = WorldCatalog.hubsByCode[asg.destCode]
+                val lat = if (o != null && d != null) o.lat + (d.lat - o.lat) * asg.progress else 51.9
+                val lon = if (o != null && d != null) o.lon + (d.lon - o.lon) * asg.progress else 4.5
+                val hdg = if (o != null && d != null) {
+                    val lat1 = Math.toRadians(o.lat)
+                    val lat2 = Math.toRadians(d.lat)
+                    val dLon = Math.toRadians(d.lon - o.lon)
+                    ((Math.toDegrees(atan2(sin(dLon) * cos(lat2), cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon))) + 360) % 360).toInt()
+                } else 0
+                val speedLabel = if (unit.mode == TransportMode.SEA) {
+                    "${String.format(Locale.US, "%.1f", speedVal * 0.54)} kts ${unit.speedTrendSymbol}"
+                } else {
+                    "${String.format(Locale.US, "%.0f", speedVal)} km/h ${unit.speedTrendSymbol}"
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = String.format(Locale.US, "GPS %.2f°N  %.2f°E", lat, lon),
-                        style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp),
-                    )
-                    Text(
-                        text = "FUEL ${unit.fuelPct.toInt()}% • ${if (unit.engineRunning) "ENG ON" else "OFF"} • WEAR ${String.format(Locale.US, "%.1f", unit.wearPct)}%",
-                        style = MonoSmall.copy(color = if (unit.wearPct > 45 || unit.fuelPct < 20) HighwayAmber else SignalEmerald, fontSize = 8.5.sp),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(ShowroomAbyss)
+                        .border(1.dp, unit.mode.accent.copy(alpha = 0.35f), RoundedCornerShape(11.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF152540))
-                            .border(1.dp, StrongBorder, RoundedCornerShape(8.dp))
-                            .clickable(onClick = onLocate)
-                            .padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(Icons.Rounded.MyLocation, contentDescription = "Locate", tint = InkWhite, modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("LOCATE", style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
+                        MiniTelItem(Icons.Rounded.Speed, "SPEED", speedLabel, unit.mode.accent)
+                        MiniTelItem(Icons.Rounded.CompassCalibration, "HDG", String.format(Locale.US, "%03d°", hdg), InkWhite)
+                        MiniTelItem(Icons.Rounded.Schedule, "LEFT", "${String.format(Locale.US, "%.0f", remainingKm)} km", MaritimeCyan)
+                    }
+                    HorizontalDivider(color = ShowroomHairline)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "GPS %.2f°N  %.2f°E", lat, lon),
+                            style = MonoSmall.copy(color = InkSecondary, fontSize = 8.8.sp),
+                        )
+                        Text(
+                            text = "FUEL ${unit.fuelPct.toInt()}% • WEAR ${String.format(Locale.US, "%.1f", unit.wearPct)}%",
+                            style = MonoSmall.copy(
+                                color = if (unit.wearPct > 45 || unit.fuelPct < 20) HighwayAmber else SignalEmerald,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        )
                     }
                     Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(unit.mode.accent.copy(alpha = 0.2f))
-                            .border(1.dp, unit.mode.accent.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenGps)
-                            .padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.VolumeUp, contentDescription = "GPS + Sound", tint = unit.mode.accent, modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("GPS LIVE", style = MonoSmall.copy(color = unit.mode.accent, fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF132036))
+                                .border(1.dp, StrongBorder, RoundedCornerShape(9.dp))
+                                .clickable(onClick = onLocate)
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.MyLocation, contentDescription = "Locate on map", tint = InkWhite, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("LOCATE", style = MonoSmall.copy(color = InkWhite, fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(unit.mode.accent.copy(alpha = 0.22f))
+                                .border(1.dp, unit.mode.accent.copy(alpha = 0.72f), RoundedCornerShape(9.dp))
+                                .clickable(onClick = onOpenGps)
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.VolumeUp, contentDescription = "Open GPS Telemetry", tint = unit.mode.accent, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("GPS LIVE", style = MonoSmall.copy(color = unit.mode.accent, fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
+                        }
                     }
                 }
             }
@@ -609,16 +837,16 @@ private fun DrawerJobRow(
 
 @Composable
 private fun MiniTelItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     value: String,
     color: Color,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
         Column {
             Text(label, style = MonoSmall.copy(color = InkMuted, fontSize = 7.5.sp))
             Text(value, style = MonoSmall.copy(color = color, fontWeight = FontWeight.Bold, fontSize = 10.sp))

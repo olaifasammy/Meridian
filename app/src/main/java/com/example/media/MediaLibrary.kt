@@ -3,8 +3,10 @@ package com.example.media
 import androidx.annotation.DrawableRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AirlineSeatFlat
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
@@ -78,6 +80,130 @@ object MediaLibrary {
                 brandAccent = SignalEmerald,
                 countryCode = "DE",
             ),
+            // AMERICA
+            "freightliner" to TruckMediaAsset(
+                id = "truck_freightliner_cascadia",
+                manufacturerId = "freightliner",
+                mode = TransportMode.ROAD,
+                title = "Freightliner Cascadia",
+                studioSubtitle = "Portland Highway Flagship",
+                studioRes = R.drawable.img_truck_us_aero_1798831412096,
+                highwayRes = R.drawable.img_route_corridor_1798665311464,
+                brandAccent = Color(0xFF94A3B8),
+                countryCode = "US",
+            ),
+            "kenworth" to TruckMediaAsset(
+                id = "truck_kenworth_w990",
+                manufacturerId = "kenworth",
+                mode = TransportMode.ROAD,
+                title = "Kenworth W990",
+                studioSubtitle = "Pacific Northwest Legend",
+                studioRes = R.drawable.img_truck_us_longnose_1798831411763,
+                highwayRes = R.drawable.img_route_corridor_1798665311464,
+                brandAccent = Color(0xFFEF4444),
+                countryCode = "US",
+            ),
+            "peterbilt" to TruckMediaAsset(
+                id = "truck_peterbilt_389",
+                manufacturerId = "peterbilt",
+                mode = TransportMode.ROAD,
+                title = "Peterbilt 389",
+                studioSubtitle = "Denton Red Oval Classic",
+                studioRes = R.drawable.img_truck_us_longnose_1798831411763,
+                highwayRes = R.drawable.img_route_corridor_1798665311464,
+                brandAccent = Color(0xFFDC2626),
+                countryCode = "US",
+            ),
+            "mack" to TruckMediaAsset(
+                id = "truck_mack_anthem",
+                manufacturerId = "mack",
+                mode = TransportMode.ROAD,
+                title = "Mack Anthem",
+                studioSubtitle = "Greensboro Heavy Muscle",
+                studioRes = R.drawable.img_truck_us_aero_1798831412096,
+                highwayRes = R.drawable.img_route_corridor_1798665311464,
+                brandAccent = HighwayAmber,
+                countryCode = "US",
+            ),
+            "western_star" to TruckMediaAsset(
+                id = "truck_western_star_57x",
+                manufacturerId = "western_star",
+                mode = TransportMode.ROAD,
+                title = "Western Star X-Series",
+                studioSubtitle = "North American Severe Duty",
+                studioRes = R.drawable.img_truck_us_aero_1798831412096,
+                highwayRes = R.drawable.img_route_corridor_1798665311464,
+                brandAccent = MaritimeCyan,
+                countryCode = "US",
+            ),
+            // ASIA
+            "fuso" to TruckMediaAsset(
+                id = "truck_fuso_supergreat",
+                manufacturerId = "fuso",
+                mode = TransportMode.ROAD,
+                title = "Fuso Super Great",
+                studioSubtitle = "Kawasaki Precision COE",
+                studioRes = R.drawable.img_truck_asia_coe_1798831411756,
+                highwayRes = R.drawable.img_route_corridor_1798665311464,
+                brandAccent = Color(0xFFEF4444),
+                countryCode = "JP",
+            ),
+            "hino" to TruckMediaAsset(
+                id = "truck_hino_profia",
+                manufacturerId = "hino",
+                mode = TransportMode.ROAD,
+                title = "Hino Profia",
+                studioSubtitle = "Tokyo Express Reliability",
+                studioRes = R.drawable.img_truck_asia_coe_1798831411756,
+                highwayRes = R.drawable.img_route_corridor_1798665311464,
+                brandAccent = Color(0xFFF97316),
+                countryCode = "JP",
+            ),
+            "isuzu" to TruckMediaAsset(
+                id = "truck_isuzu_giga",
+                manufacturerId = "isuzu",
+                mode = TransportMode.ROAD,
+                title = "Isuzu Giga Max",
+                studioSubtitle = "Yokohama Port Specialist",
+                studioRes = R.drawable.img_truck_asia_coe_1798831411756,
+                highwayRes = R.drawable.img_route_corridor_1798665311464,
+                brandAccent = Color(0xFFDC2626),
+                countryCode = "JP",
+            ),
+            "ud_trucks" to TruckMediaAsset(
+                id = "truck_ud_quon",
+                manufacturerId = "ud_trucks",
+                mode = TransportMode.ROAD,
+                title = "UD Quon",
+                studioSubtitle = "Ageo Escot-VI COE",
+                studioRes = R.drawable.img_truck_asia_coe_1798831411756,
+                highwayRes = R.drawable.img_route_corridor_1798665311464,
+                brandAccent = Color(0xFFCBD5E1),
+                countryCode = "JP",
+            ),
+            "sinotruk" to TruckMediaAsset(
+                id = "truck_sinotruk_howo",
+                manufacturerId = "sinotruk",
+                mode = TransportMode.ROAD,
+                title = "Sinotruk HOWO-TH7",
+                studioSubtitle = "Jinan Continental Heavy",
+                studioRes = R.drawable.img_truck_asia_coe_1798831411756,
+                highwayRes = R.drawable.img_route_corridor_1798665311464,
+                brandAccent = HighwayAmber,
+                countryCode = "CN",
+            ),
+            // ELECTRIC
+            "tesla" to TruckMediaAsset(
+                id = "truck_tesla_semi",
+                manufacturerId = "tesla",
+                mode = TransportMode.ROAD,
+                title = "Tesla Semi",
+                studioSubtitle = "All-Electric Tri-Motor",
+                studioRes = R.drawable.img_truck_ev_semi_1798831412822,
+                highwayRes = R.drawable.img_route_corridor_1798665311464,
+                brandAccent = SignalEmerald,
+                countryCode = "US",
+            ),
         )
 
         private val seaAsset = TruckMediaAsset(
@@ -125,6 +251,38 @@ object MediaLibrary {
         @DrawableRes
         fun studioDrawable(manufacturerId: String?, mode: TransportMode): Int =
             resolve(manufacturerId, mode).studioRes
+
+        @DrawableRes
+        fun studioDrawableForModel(
+            modelId: String?,
+            manufacturerId: String?,
+            mode: TransportMode,
+            isElectric: Boolean = false,
+        ): Int {
+            if (mode != TransportMode.ROAD) return studioDrawable(manufacturerId, mode)
+            return when (modelId) {
+                "trk_freightliner_122sd",
+                "trk_kenworth_w990",
+                "trk_peterbilt_389",
+                "trk_mack_pinnacle",
+                "trk_wstar_49x" -> R.drawable.img_truck_us_longnose_1798831411763
+
+                "trk_freightliner_cascadia",
+                "trk_kenworth_t680",
+                "trk_peterbilt_579",
+                "trk_mack_anthem",
+                "trk_wstar_57x" -> R.drawable.img_truck_us_aero_1798831412096
+
+                "trk_tesla_semi",
+                "trk_freightliner_ecascadia" -> R.drawable.img_truck_ev_semi_1798831412822
+
+                "trk_volvo_fh_ev",
+                "trk_mercedes_eactros",
+                "trk_scania_45r_ev" -> R.drawable.img_truck_ev_euro_1798831414855
+
+                else -> if (isElectric) R.drawable.img_truck_ev_euro_1798831414855 else studioDrawable(manufacturerId, mode)
+            }
+        }
     }
 
     object Trailers {
@@ -162,12 +320,12 @@ object MediaLibrary {
         val engines: Map<EngineOption, PartMediaAsset> = EngineOption.entries.associateWith { eng ->
             PartMediaAsset(
                 partKey = eng.name,
-                partGroup = "ENGINE",
+                partGroup = if (eng.isElectric) "E-DRIVE" else "ENGINE",
                 title = eng.displayName,
-                specBadge = "${eng.hp} HP • ${eng.torqueNm} Nm",
-                previewRes = R.drawable.part_engine_v8,
-                icon = Icons.Rounded.Speed,
-                accent = HighwayAmber,
+                specBadge = if (eng.isElectric) "${eng.hp} HP EV • ${eng.torqueNm} Nm" else "${eng.hp} HP • ${eng.torqueNm} Nm",
+                previewRes = if (eng.isElectric) R.drawable.part_ev_motor else R.drawable.part_engine_v8,
+                icon = if (eng.isElectric) Icons.Rounded.ElectricBolt else Icons.Rounded.Speed,
+                accent = if (eng.isElectric) SignalEmerald else HighwayAmber,
             )
         }
 
@@ -180,6 +338,18 @@ object MediaLibrary {
                 previewRes = R.drawable.part_chassis_frame,
                 icon = Icons.Rounded.Settings,
                 accent = ch.accent,
+            )
+        }
+
+        val electricChassis: Map<ChassisConfig, PartMediaAsset> = ChassisConfig.entries.associateWith { ch ->
+            PartMediaAsset(
+                partKey = "${ch.name}_EV",
+                partGroup = "E-CHASSIS",
+                title = "${ch.shortLabel} Electric Frame",
+                specBadge = "${ch.shortLabel} • ${ch.gcwLimitTons.toInt()}t GCW",
+                previewRes = R.drawable.part_ev_chassis,
+                icon = Icons.Rounded.ElectricBolt,
+                accent = SignalEmerald,
             )
         }
 
@@ -207,6 +377,23 @@ object MediaLibrary {
             )
         }
 
+        val batteryPacks: Map<TankOption, PartMediaAsset> = TankOption.entries.associateWith { tnk ->
+            val (title, kwhBadge) = when (tnk) {
+                TankOption.TANK_600 -> "550 kWh Regional Pack" to "550 kWh LFP"
+                TankOption.TANK_1000 -> "780 kWh Long-Range Pack" to "780 kWh NMC"
+                TankOption.TANK_1450 -> "980 kWh MCS Max Pack" to "980 kWh MCS"
+            }
+            PartMediaAsset(
+                partKey = "${tnk.name}_EV",
+                partGroup = "BATTERY PACK",
+                title = title,
+                specBadge = kwhBadge,
+                previewRes = R.drawable.part_ev_battery,
+                icon = Icons.Rounded.BatteryChargingFull,
+                accent = SignalEmerald,
+            )
+        }
+
         val tires: Map<TireOption, PartMediaAsset> = TireOption.entries.associateWith { tir ->
             PartMediaAsset(
                 partKey = tir.name,
@@ -220,12 +407,14 @@ object MediaLibrary {
         }
 
         val allCount: Int
-            get() = engines.size + chassis.size + cabins.size + tanks.size + tires.size
+            get() = engines.size + chassis.size + cabins.size + tanks.size + batteryPacks.size + tires.size
 
         fun forEngine(engine: EngineOption): PartMediaAsset = engines.getValue(engine)
-        fun forChassis(config: ChassisConfig): PartMediaAsset = chassis.getValue(config)
+        fun forChassis(config: ChassisConfig, isElectric: Boolean = false): PartMediaAsset =
+            if (isElectric) electricChassis.getValue(config) else chassis.getValue(config)
         fun forCabin(cabin: CabinOption): PartMediaAsset = cabins.getValue(cabin)
-        fun forTank(tank: TankOption): PartMediaAsset = tanks.getValue(tank)
+        fun forTank(tank: TankOption, isElectric: Boolean = false): PartMediaAsset =
+            if (isElectric) batteryPacks.getValue(tank) else tanks.getValue(tank)
         fun forTire(tire: TireOption): PartMediaAsset = tires.getValue(tire)
     }
 

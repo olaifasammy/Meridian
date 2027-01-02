@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
@@ -67,7 +68,9 @@ import com.example.game.UnitStatus
 import com.example.game.WorldCatalog
 import com.example.game.formatCompact
 import com.example.ui.components.GameSectionStrip
+import com.example.ui.components.GameSteelButton
 import com.example.ui.components.HubFuelStorageTankBayCanvas
+import com.example.ui.components.SparklineChart
 import com.example.ui.components.gameCockpitBackground
 import com.example.ui.theme.CriticalCoral
 import com.example.ui.theme.HighwayAmber
@@ -224,7 +227,7 @@ fun OwnedTerminalsHubsScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "No owned hubs yet. Unlock a hub from the Hubs tab to manage operations here.",
+                            text = "No owned hubs yet. Tap Unlock & Buy More Hubs above to expand your terminal network.",
                             color = InkSecondary,
                             fontSize = 13.sp,
                         )
@@ -741,6 +744,7 @@ fun HqFinanceHubScreen(
     uiState: MeridianUiState,
     onTakeLoan: (Double) -> Unit,
     onRepayLoan: (Double) -> Unit,
+    onRequestReset: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     var subView by remember { mutableStateOf(HqFinanceSubView.CARDS) }
@@ -788,6 +792,15 @@ fun HqFinanceHubScreen(
                         accent = HighwayAmber,
                         valueText = if (uiState.loanDebt > 0) "DEBT $${formatCompact(uiState.loanDebt)}" else "DEBT FREE",
                         onClick = { subView = HqFinanceSubView.BANKS },
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    GameSteelButton(
+                        text = "RESET CAREER",
+                        icon = Icons.Rounded.RestartAlt,
+                        accent = CriticalCoral,
+                        testTagName = "reset_career_button",
+                        onClick = onRequestReset,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 Spacer(Modifier.height(28.dp))
@@ -838,6 +851,15 @@ fun HqFinanceHubScreen(
                                 Text("AVAILABLE LIQUIDITY", style = MonoSmall.copy(color = InkMuted, fontSize = 9.sp))
                                 Text("$${formatCompact(uiState.cash)}", style = MonoLarge.copy(color = SignalEmerald, fontSize = 26.sp, fontWeight = FontWeight.Bold))
                                 Text("Lifetime Fleet Profit: $${formatCompact(avgProfit)}", style = MonoSmall.copy(color = InkSecondary, fontSize = 10.sp))
+                                if (uiState.netWorthHistory.size >= 2) {
+                                    Spacer(Modifier.height(4.dp))
+                                    SparklineChart(
+                                        points = uiState.netWorthHistory,
+                                        lineColor = SignalEmerald,
+                                        height = 46.dp,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
                         SpreadsheetRow("Diesel Index", String.format(Locale.US, "$%.2f / L", uiState.dieselPrice), HighwayAmber)

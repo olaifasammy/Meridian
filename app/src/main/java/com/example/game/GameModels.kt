@@ -13,9 +13,7 @@ import com.example.ui.theme.SignalEmerald
 enum class GameTab(val label: String) {
     MAP("Map"),
     CONTRACTS("Jobs"),
-    FLEET("HQ"),
-    HUBS("Hubs"),
-    FINANCE("Ledger"),
+    FLEET("HQ Depot"),
 }
 
 enum class WorldRegion(
@@ -29,6 +27,18 @@ enum class WorldRegion(
     AFRICA("AF", "Africa", "Atlantic, Mediterranean & Cape sea gateways", false),
     MIDDLE_EAST("ME", "Middle East", "Gulf air cargo & Suez maritime bridges", false),
     ASIA_PACIFIC("APAC", "Asia-Pacific", "Pacific mega-ports & manufacturing belts", false),
+}
+
+enum class TruckSegment(
+    val label: String,
+    val shortLabel: String,
+    val badgeCode: String,
+    val accent: Color,
+) {
+    EUROPE("Europe", "EUROPE", "EU", HighwayAmber),
+    AMERICA("America", "AMERICA", "US", Color(0xFFEF4444)),
+    ASIA("Asia", "ASIA", "ASIA", Color(0xFFFF7043)),
+    ELECTRIC("E-Trucks", "E-TRUCKS", "EV", SignalEmerald),
 }
 
 enum class TransportMode(
@@ -234,20 +244,7 @@ enum class EquipmentType(
         tagline = "Reinforced nose-door airframe deck for jet engines, lithography & heavy turbines.",
     );
 
-    fun canHaul(required: EquipmentType): Boolean {
-        if (this == required) return true
-        return when (this) {
-            DOUBLE_TRAILER -> required == CURTAINSIDER || required == DRY_VAN
-            LOWBOY -> required == FLATBED
-            DRY_VAN -> required == CURTAINSIDER
-            CURTAINSIDER -> required == DRY_VAN
-            SEA_HEAVY_RORO -> required == SEA_CONTAINER
-            SEA_REEFER -> required == SEA_CONTAINER
-            AIR_OUTSIZED -> required == AIR_ULD
-            AIR_ENVIROTAINER -> required == AIR_ULD
-            else -> false
-        }
-    }
+    fun canHaul(required: EquipmentType): Boolean = this == required
 
     companion object {
         fun forMode(mode: TransportMode): List<EquipmentType> = entries.filter { it.mode == mode }
@@ -401,6 +398,8 @@ data class FleetTemplate(
     val defaultCabin: CabinOption = CabinOption.CAB_SLEEPER,
     val defaultTank: TankOption = TankOption.TANK_1000,
     val defaultTire: TireOption = TireOption.TIRE_ALL_ROUTE,
+    val segment: TruckSegment = TruckSegment.EUROPE,
+    val isElectric: Boolean = false,
 )
 
 @Immutable
@@ -476,6 +475,11 @@ data class FleetUnit(
 ) {
     val resolvedEquipment: EquipmentType
         get() = EquipmentType.resolveFromConfig(cargoConfig, mode, templateId)
+    fun canHaul(required: EquipmentType): Boolean {
+        if (mode != required.mode) return false
+        if (mode == TransportMode.ROAD && isBobtail) return false
+        return resolvedEquipment.canHaul(required)
+    }
     val wearFactor: Double
         get() = if (mode == TransportMode.ROAD) {
             (chassis.wearFactor * engine.wearFactor * tire.wearFactor).coerceIn(0.55, 1.35)
@@ -680,6 +684,7 @@ data class MeridianUiState(
     val selectedContractForDispatch: ContractOffer? = null,
     val selectedManufacturerId: String? = null,
     val showProfileSheet: Boolean = false,
+    val showAchievementsSheet: Boolean = false,
     val showShopSheet: Boolean = false,
     val showResetConfirm: Boolean = false,
     val soundEnabled: Boolean = true,
@@ -689,6 +694,8 @@ data class MeridianUiState(
     val selectedMusicTrack: MusicTrack = MusicTrack.HORIZON_CRUISE,
     val sfxEvent: Pair<GameSfx, Long>? = null,
     val lastToast: String? = null,
+    val claimedAchievementTiers: Map<String, Int> = emptyMap(),
+    val claimedAchievementBadges: Set<String> = emptySet(),
 ) {
     fun hubLevelOf(code: String): Int = hubLevels[code] ?: 1
     fun hubFuelCapacityOf(code: String): Double = 25_000.0 + (hubLevelOf(code) - 1) * 18_000.0
@@ -731,4 +738,6 @@ data class MeridianUiState(
         get() = fleet.count { it.status == UnitStatus.EN_ROUTE || it.status == UnitStatus.DELAYED }
     val alertUnitsCount: Int
         get() = divisionFleet.count { it.status == UnitStatus.BROKEN_DOWN || it.conditionPct < 30.0 || it.driverFatiguePct > 85.0 }
+    val claimableAchievementsCount: Int
+        get() = AchievementsCatalog.claimableCount(this)
 }

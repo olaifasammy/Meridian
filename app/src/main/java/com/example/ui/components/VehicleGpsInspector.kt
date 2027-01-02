@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -120,9 +121,11 @@ fun VehicleGpsInspector(
     val isMoving = opState.isMoving && unit.currentSpeedKmh > 0.5
     var showRepairConfirm by remember { mutableStateOf(false) }
 
-    LaunchedEffect(unit.id, unit.mode, isMoving, unit.engineRunning, soundEnabled) {
-        if (soundEnabled) {
-            MeridianAudioManager.startDivisionAmbient(unit.mode, isMoving || unit.engineRunning)
+    val engineActive = isMoving || unit.engineRunning
+    val shouldPlayAmbient = soundEnabled && engineActive
+    LaunchedEffect(unit.id, unit.mode, isMoving, shouldPlayAmbient) {
+        if (shouldPlayAmbient) {
+            MeridianAudioManager.startDivisionAmbient(unit.mode, isMoving)
         } else {
             MeridianAudioManager.stopAmbient()
         }
@@ -179,8 +182,10 @@ fun VehicleGpsInspector(
 
     val liveSpeedValue = unit.currentSpeedKmh
     val speedTrend = unit.speedTrendSymbol
-    val speedLabel = when (unit.mode) {
-        TransportMode.SEA -> "${String.format(Locale.US, "%.1f", liveSpeedValue * 0.539957)} kts $speedTrend"
+    val speedLabel = when {
+        !isMoving && unit.mode == TransportMode.SEA -> "0.0 kts"
+        !isMoving -> "0 km/h"
+        unit.mode == TransportMode.SEA -> "${String.format(Locale.US, "%.1f", liveSpeedValue * 0.539957)} kts $speedTrend"
         else -> "${String.format(Locale.US, "%.0f", liveSpeedValue)} km/h $speedTrend"
     }
     val altitudeLabel = when (unit.mode) {
@@ -368,18 +373,23 @@ fun VehicleGpsInspector(
                         onClick = onToggleSound,
                         modifier = Modifier.testTag("gps_audio_toggle"),
                     ) {
+                        val audioOnNow = soundEnabled && engineActive
                         Box(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(if (soundEnabled) unit.mode.accent.copy(alpha = 0.2f) else Color(0xFF141E30))
-                                .border(1.dp, if (soundEnabled) unit.mode.accent else HairlineBorder, CircleShape),
+                                .background(if (audioOnNow) unit.mode.accent.copy(alpha = 0.2f) else Color(0xFF141E30))
+                                .border(1.dp, if (audioOnNow) unit.mode.accent else HairlineBorder, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = if (soundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                                contentDescription = if (soundEnabled) "Mute engine audio" else "Unmute engine audio",
-                                tint = if (soundEnabled) unit.mode.accent else InkMuted,
+                                imageVector = if (audioOnNow) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                                contentDescription = when {
+                                    !engineActive -> "Engine off — parked"
+                                    soundEnabled -> "Mute engine audio"
+                                    else -> "Unmute engine audio"
+                                },
+                                tint = if (audioOnNow) unit.mode.accent else InkMuted,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -424,9 +434,13 @@ fun VehicleGpsInspector(
                 val unitTpl = remember(unit.templateId) {
                     WorldCatalog.templates.firstOrNull { it.modelId == unit.templateId }
                 }
-                val headSprite = remember(unitTpl?.manufacturerId, unit.mode) {
+                val headSprite = remember(unitTpl?.modelId, unitTpl?.manufacturerId, unitTpl?.isElectric, unit.mode) {
                     if (unit.mode == TransportMode.ROAD) {
-                        com.example.media.RigSpriteLibrary.resolveHead(unitTpl?.manufacturerId)
+                        com.example.media.RigSpriteLibrary.resolveHeadForModel(
+                            modelId = unitTpl?.modelId,
+                            manufacturerId = unitTpl?.manufacturerId,
+                            isElectric = unitTpl?.isElectric == true,
+                        )
                     } else null
                 }
                 val trailerSprite = remember(asg.equipmentType, unit.mode) {
@@ -436,33 +450,22 @@ fun VehicleGpsInspector(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val cargoAsset = remember(asg.cargo) { MediaLibrary.Cargo.resolve(asg.cargo) }
-                    // Compact Photorealistic Job Preview Header Banner on top of job details
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    0.0f to Color(0xFF0A1424),
+                                    0.55f to Color(0xFF0E1B31),
+                                    1.0f to Color(0xFF08101E),
+                                ),
+                            )
                             .border(1.dp, unit.mode.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                     ) {
-                        // Atmospheric cargo photograph right behind the dispatch row
-                        MeridianAsyncImage(
-                            modelRes = cargoAsset.bannerRes,
-                            contentDescription = cargoAsset.label,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .matchParentSize()
-                                .alpha(0.32f),
-                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        0.0f to Color(0xD807111F),
-                                        0.55f to Color(0xB80A1628),
-                                        1.0f to Color(0x8807111F),
-                                    ),
-                                )
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -478,7 +481,7 @@ fun VehicleGpsInspector(
                         ) {
                             if (headSprite != null && trailerSprite != null) {
                                 val paintedMiniHead = rememberPaintedHeadBitmap(
-                                    manufacturerId = headSprite.manufacturerId,
+                                    rigKey = headSprite.rigKey,
                                     drawableRes = headSprite.drawableRes,
                                     liveryIndex = unit.liveryIndex,
                                 )
@@ -520,7 +523,12 @@ fun VehicleGpsInspector(
                                 }
                             } else {
                                 MeridianAsyncImage(
-                                    modelRes = MediaLibrary.Trucks.studioDrawable(unitTpl?.manufacturerId, unit.mode),
+                                    modelRes = MediaLibrary.Trucks.studioDrawableForModel(
+                                        modelId = unitTpl?.modelId,
+                                        manufacturerId = unitTpl?.manufacturerId,
+                                        mode = unit.mode,
+                                        isElectric = unitTpl?.isElectric == true,
+                                    ),
                                     contentDescription = unit.modelName,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
@@ -580,6 +588,14 @@ fun VehicleGpsInspector(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        JobTypeIconBadge(
+                            equipmentType = asg.equipmentType,
+                            cargoType = asg.cargo,
+                            productName = asg.displayProduct,
+                            iconSize = 24.dp,
+                            showLabel = false,
+                            modifier = Modifier.size(44.dp),
+                        )
                         }
                     }
 
@@ -710,14 +726,18 @@ fun VehicleGpsInspector(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "STATIONED AT HUB",
+                            text = if (unit.mode == TransportMode.ROAD) "PARKED IN GARAGE" else "STATIONED AT HUB",
                             style = MaterialTheme.typography.labelSmall.copy(color = InkMuted, fontSize = 9.sp),
                         )
                         Text(
                             text = "${unit.currentHubCode}  •  ${parkedHub?.name ?: "Terminal"}",
                             style = MonoLarge.copy(color = InkWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = "Engine off • No active dispatch",
+                            style = MonoSmall.copy(color = InkSecondary, fontSize = 9.sp),
                         )
                     }
                     Text(
@@ -750,7 +770,11 @@ fun VehicleGpsInspector(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        TelemetryReadout("HEADING", String.format(Locale.US, "%03d°", headingDeg), InkWhite)
+                        TelemetryReadout(
+                            "HEADING",
+                            if (asg == null) "PARKED" else String.format(Locale.US, "%03d°", headingDeg),
+                            if (asg == null) InkSecondary else InkWhite,
+                        )
                         TelemetryReadout("FUEL", "${unit.fuelPct.toInt()}% • ${if (unit.engineRunning) "ENG ON" else "ENG OFF"}", if (unit.fuelPct < 20) CriticalCoral else SignalEmerald)
                     }
                     Row(
@@ -880,9 +904,9 @@ fun VehicleGpsInspector(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 GameSteelButton(
-                    text = "Locate On Map",
-                    icon = Icons.Rounded.MyLocation,
-                    accent = unit.mode.accent,
+                    text = if (asg == null) "View Depot" else "Locate On Map",
+                    icon = if (asg == null) Icons.Rounded.LocationOn else Icons.Rounded.MyLocation,
+                    accent = if (asg == null) InkSecondary else unit.mode.accent,
                     testTagName = "gps_locate_button",
                     onClick = { onLocateOnMap(unit) },
                     modifier = Modifier.weight(1f),

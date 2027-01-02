@@ -189,7 +189,7 @@ object VehicleTelemetryPhysics {
                 else OperationalState.RESTING
             }
             UnitStatus.IDLE -> when {
-                nextFuelPct < 96.0 -> OperationalState.REFUELING
+                nextFuelPct < 96.0 -> if (unit.engine.isElectric) OperationalState.CHARGING else OperationalState.REFUELING
                 unit.driverFatiguePct > 28.0 -> OperationalState.RESTING
                 unit.conditionPct < 99.5 && unit.mode == TransportMode.ROAD && unit.statusTimerHours > 0.0 -> OperationalState.CHARGING
                 else -> OperationalState.STATIONED
